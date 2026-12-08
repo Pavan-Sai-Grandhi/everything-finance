@@ -1,5 +1,6 @@
 <!-- valuation-block
-combined_stance: Undervalued | Fair | Overvalued
+combined_stance: Undervalued | Fair | Overvalued | unknown   led_by: dcf | relative | both | none
+dcf_cheap_below: <₹x|n/a>   dcf_dear_above: <₹x|n/a>
 dcf_mos: <±x%>   dcf_mos_market: <±x%|n/a>   dcf_confidence: low | med | high   terminal_weight: <x%>
 pe: <x>   pe_basis: reported | adjusted | reported (unchecked)   peg: <x>
 eps_adjustments: <what the one-off scan found, or `none`>

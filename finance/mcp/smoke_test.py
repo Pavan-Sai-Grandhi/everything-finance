@@ -67,6 +67,8 @@ CASES = {
         ("get_corporate_actions", {"symbol": "RELIANCE"}, ["corporate_actions"]),
         ("run_dcf", {"ticker": "SMOKETEST", "inputs": DCF_SPEC},
          ["intrinsic_value_per_share", "dcf_path"]),
+        ("reconcile_valuation", {"dcf_path": None, "dcf_confidence": "med"},
+         ["stance", "dcf_cheap_below"]),
         ("get_risk_inputs", {}, ["india_10y", "country_risk"]),
         ("get_analyst_estimates", {"symbol": "RELIANCE"}, ["eps", "revenue"]),
         ("run_governance_checks", {"total_remuneration": 30.0, "net_profit": 1000.0,
@@ -105,6 +107,9 @@ CASES = {
         ("get_prior_run", {"skill": "dcf", "subject": "RELIANCE"}, ["path"]),
         ("select_strategy", {}, ["outcome"]),
         ("review_strategy_performance", {}, ["strategies"]),
+        ("bound_call", {"integrity_gate": "PASS", "financials_verdict": "investment-grade",
+                        "value_stance": "Fair", "sector_story": "structural_growth",
+                        "dcf_mos": 0.05, "held": "no"}, ["ceiling", "allowed"]),
         ("resolve_analysis_mode", {"args": "RELIANCE --quick", "symbol": "RELIANCE",
                                    "holding": "no"}, ["mode"]),
         ("decide_debate_round",
@@ -121,7 +126,8 @@ CASES = {
 }
 
 # tool -> the argument only an earlier call in the same server can supply; skipped unresolved.
-RUNTIME_ARG = {"get_fund_holdings": "mf_id", "get_fund_lookthrough": "mf_id"}
+RUNTIME_ARG = {"get_fund_holdings": "mf_id", "get_fund_lookthrough": "mf_id",
+               "reconcile_valuation": "dcf_path"}
 
 # tool -> the argument that must be a real file on disk; skipped when it is missing.
 FILE_ARG = {"run_strategy_screen": ("spec", "SPEC"), "run_backtest": ("spec", "SPEC"),
@@ -279,7 +285,7 @@ def run_server(server, python_exe, quick, files):
         print(f"FAIL     initialize                     {exc}")
         return 0, 0, 1, []
     passed = degraded = failed = 0
-    resolved = {"mf_id": None}
+    resolved = {"mf_id": None, "dcf_path": None}
     try:
         declared = client.tools()
         expected = {name for name, _, _ in CASES[server]}
@@ -325,6 +331,8 @@ def run_server(server, python_exe, quick, files):
             data = env.get("data") or {}
             if name == "resolve_fund":
                 resolved["mf_id"] = data.get("mf_id")
+            if name == "run_dcf":
+                resolved["dcf_path"] = data.get("dcf_path")
 
             missing_keys = [k for k in must_have if k not in data]
             if not env.get("ok"):

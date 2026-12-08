@@ -1,7 +1,7 @@
 ---
 name: technical-analysis
 description: >-
-  Read the chart for one NSE stock — Dow trend stage, the support/resistance map with touch-count evidence, the active candlestick or structural pattern in its location context, the volume signature, RSI/MACD as confirmation only, and the two price levels that invalidate a bull or a bear thesis. Use whenever the user wants the chart view on a ticker — "what do the charts say on X", "is X in an uptrend", "where is support / resistance", "is this a breakout or a fakeout", "what is the RSI/MACD saying", "where would my stop go on X", "is it overbought" — even when they never say "technical analysis". This is the chart read on one stock: scanning the whole market against a strategy is discover, testing a strategy on history is strategy-manager, and the full bull/bear debate is deep-analysis.
+  Read the chart for one NSE stock — Dow trend stage, the support/resistance map with touch-count evidence, the active candlestick or structural pattern in its location context, the volume signature, RSI/MACD as confirmation only, and the two price levels that invalidate a bull or a bear thesis. Use whenever the user wants the chart view on a ticker — "what do the charts say on X", "is X in an uptrend", "where is support / resistance", "is this a breakout or a fakeout", "what is the RSI/MACD saying", "where would my stop go on X", "is it overbought", "when should I enter X" once a long-term verdict favours it — even when they never say "technical analysis". It times an entry; it never changes a deep-analysis call. This is the chart read on one stock: scanning the whole market against a strategy is discover, testing a strategy on history is strategy-manager, and the full bull/bear debate is deep-analysis.
 argument-hint: "TICKER"
 allowed-tools: Read, Write, mcp__finance-market__*, mcp__plugin_everything-finance_finance-market__*
 ---
@@ -33,7 +33,6 @@ call belong to the caller.
 verdict: bullish | bearish | neutral   confidence: low | med | high
 trend_stage: <accumulation|markup|distribution|markdown|range>
 support: <S1>   resistance: <R1>   bull_invalidated_below: <level>   bear_invalidated_above: <level>
-axis: technical_structure
 -->
 ## Technical Read — <TICKER> (<date>)
 

@@ -20,7 +20,7 @@ could honestly make from these reports, the bear case likewise. Do not pad a wea
 ```
 <!-- contest-block
 lean: bull | bear | genuinely split
-axis: <valuation|growth_durability|balance_sheet_risk|governance|technical_structure>
+axis: <valuation|growth_durability|balance_sheet_risk|governance>
 bull: <one line — strongest bull argument, cited>
 bear: <one line — strongest bear argument, cited>
 -->

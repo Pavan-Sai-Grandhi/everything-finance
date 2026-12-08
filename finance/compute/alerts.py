@@ -1,5 +1,5 @@
 """Alert schema, producers, consumers and invariants: `finance/contracts.md`
-("Artifact: alert"). This module owns the storage, dedup and cheap evaluation.
+("Artifact: alert"). This module owns the storage, dedup and evaluation.
 
 Reached through: manage_alerts.
 """
@@ -11,9 +11,13 @@ import warnings
 import os
 import re
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import yaml
 
 from finance import paths, spine
+from finance.sources import prices
 from finance.spine import today as _today
 
 _SOURCE = "finance.compute.alerts"
@@ -174,11 +178,16 @@ def create(created_by, subject, kind, trigger, action, severity="watch",
                     and (not a.get("expires_at") or a["expires_at"] >= today)):
                 if a.get("subject") != subject or a.get("kind") != kind:
                     raise ValueError("dedup key belongs to another alert subject or kind")
+                note = "refreshed"
+                # A new trigger is a new watch: re-arm it so it can fire on its own crossing.
+                if a.get("status") == "triggered" and a.get("trigger") != trigger:
+                    a["status"] = "open"
+                    note = "refreshed; re-armed on the new trigger"
                 a.update(trigger=trigger, action=action, severity=severity,
                          updated_at=today)
                 if expires_at:
                     a["expires_at"] = expires_at
-                a.setdefault("log", []).append({"date": today, "note": "refreshed"})
+                a.setdefault("log", []).append({"date": today, "note": note})
                 return _save(a)
 
     alert = {
@@ -236,43 +245,72 @@ def snooze(alert_id, until, note=None):
 
 
 @_transaction
-def evaluate_cheap(alerts, market_data):
-    """Decide which `metric`/`due` triggers fire given data the caller already fetched
-    — no network of its own. `{check: ...}` alerts are left untouched (they need a
-    skill run). Fired alerts are marked `status: triggered` on disk; returns the list
-    of fired alerts.
+def _india_today():
+    return datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
 
-    market_data: {"date": "YYYY-MM-DD", "prices": {SYMBOL: {metric: value, ...}}}.
+
+def _completed_closes(symbol, today, gaps):
+    """[(date, close)] for completed sessions before `today`, or None. Today's bar is left
+    for the next evaluation: an intraday print is not a close."""
+    env = prices.history(symbol, period="1y", adjusted=False)
+    candles = (env.get("data") or {}).get("candles") or []
+    if env.get("ok") is not True or not candles:
+        gaps.append(f"{symbol}: no daily closes ({'; '.join(env.get('gaps') or ['source failed'])}); "
+                    "its alerts were not evaluated")
+        return None
+    return [(c["date"], c["close"]) for c in candles if c["date"] < today]
+
+
+def evaluate(alerts):
+    """Fire every open `metric: close` alert whose level any completed close crossed since
+    the alert was last set (`updated_at`), and every `due` alert on or past its date.
+
+    Reads closes through the price source itself, so a crossing between two checks is never
+    missed. `{check}` alerts need a skill run and are left alone. Newly fired alerts are marked
+    `triggered` with the crossing in their log; returns (fired, gaps), each fired alert
+    carrying `fired_on` and, for a price, `fired_close`.
     """
-    today = _date(market_data.get("date") or _today())
-    prices = market_data.get("prices") or {}
-    fired = []
-    current = {a["id"]: a for a in load_all()}
+    today = _india_today()
+    gaps, fired, closes = [], [], {}
+    # Unreadable records are the caller's load to report; re-reading only refreshes status.
+    current = {a["id"]: a for a in load_all([])}
     for supplied in alerts:
         a = current.get(supplied.get("id"))
-        if a is None or not _is_open(a, today):
+        if a is None or not _is_open(a, today) or a.get("status") == "triggered":
             continue
         trig = a.get("trigger", {}) or {}
         if "due" in trig:
             if today >= str(trig["due"]):
-                fired.append(a)
-        elif "metric" in trig:
-            row = prices.get(a.get("subject", {}).get("id"))
-            if not isinstance(row, dict):
-                continue
-            val = spine.f(row.get(trig["metric"]))
-            level = spine.f(trig.get("level"))
-            op = _OPS.get(trig.get("op"))
-            if val is None or level is None or op is None:
-                continue
-            if op(val, level):
-                fired.append(a)
-        # {check: ...} triggers are intentionally not evaluated here.
-    for a in fired:
-        if a.get("status") != "triggered":
-            set_status(a["id"], "triggered", note="cheap trigger fired")
-            a["status"] = "triggered"
-    return fired
+                fired.append((a, {"fired_on": str(trig["due"])}, f"due {trig['due']} reached"))
+            continue
+        if "metric" not in trig:
+            continue
+        subject = a.get("subject", {})
+        if trig.get("metric") != "close" or subject.get("type") != "stock":
+            gaps.append(f"alert {a['id']}: only stock close triggers are evaluable; not evaluated")
+            continue
+        symbol = subject["id"]
+        if symbol not in closes:
+            closes[symbol] = _completed_closes(symbol, today, gaps)
+        series = closes[symbol]
+        if series is None:
+            continue
+        op, level = _OPS[trig["op"]], spine.f(trig["level"])
+        since = str(a["updated_at"])
+        if not series or series[0][0] > since:
+            gaps.append(f"alert {a['id']}: closes do not reach back to {since}; checked from "
+                        f"{series[0][0] if series else 'nothing'}")
+        hit = next(((d, c) for d, c in series if d >= since and op(c, level)), None)
+        if hit:
+            fired.append((a, {"fired_on": hit[0], "fired_close": hit[1]},
+                          f"fired: close {hit[1]:g} on {hit[0]} ({trig['op']} {level:g})"))
+    out = []
+    fired.sort(key=lambda f: (SEVERITY_ORDER[f[0]["severity"]], f[1]["fired_on"]))
+    for a, stamp, note in fired:
+        saved = set_status(a["id"], "triggered", note=note)
+        if saved is not None:
+            out.append(dict(saved, **stamp))
+    return out, gaps
 
 
 @_transaction
@@ -306,7 +344,7 @@ _ACTIONS = ("list", "add", "dismiss", "snooze", "sweep", "evaluate")
 def _manage(action, alert_id=None, subject=None, until=None, created_by="alert-manager",
            subject_type="stock", subject_id=None, kind="custom", metric=None, op=None,
            level=None, due=None, check=None, text=None, suggest=None, severity="watch",
-           expires_at=None, dedup_key=None, prices=None, as_of=None):
+           expires_at=None, dedup_key=None):
     """Every inbox operation in the shared envelope: list | add | dismiss | snooze | sweep |
     evaluate.
 
@@ -323,12 +361,10 @@ def _manage(action, alert_id=None, subject=None, until=None, created_by="alert-m
                               {"action": action, "count": len(items), "alerts": items}, gaps)
 
     if action == "evaluate":
-        if not isinstance(prices, dict):
-            return spine.envelope(False, _SOURCE, {"action": action},
-                                  ["evaluate needs `prices` as {SYMBOL: {metric: value}}"])
-        fired = evaluate_cheap(load_open(subject, gaps), {"date": as_of, "prices": prices})
+        fired, eval_gaps = evaluate(load_open(subject, gaps))
         return spine.envelope(True, _SOURCE,
-                              {"action": action, "count": len(fired), "fired": fired}, gaps)
+                              {"action": action, "count": len(fired), "fired": fired},
+                              gaps + eval_gaps)
 
     if action == "sweep":
         return spine.envelope(True, _SOURCE, dict(sweep(gaps), action=action), gaps)

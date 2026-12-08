@@ -189,6 +189,19 @@ def run_dcf(ticker: str, inputs: dict | str, relative: dict | None = None,
 
 
 @SERVER.tool(
+    description="The one combined Undervalued / Fair / Overvalued stance for a `run_dcf` "
+                "result: pass its `dcf_path` and your DCF-confidence grade (low | med | "
+                "high). The DCF is read at the market's implied return when run_dcf "
+                "computed it; a 25% margin either way calls cheap or dear. Undervalued "
+                "needs the DCF and the multiples to agree (or a high-confidence DCF the "
+                "multiples do not contradict); Overvalued needs one view dear and neither "
+                "cheap. Copy `stance` into the valuation-block unchanged."
+)
+def reconcile_valuation(dcf_path: str, dcf_confidence: str) -> dict:
+    return _dcf.reconcile(dcf_path, dcf_confidence)
+
+
+@SERVER.tool(
     description="Analyst consensus for one NSE stock from Yahoo Finance: mean, low and "
                 "high EPS and revenue (₹ Crore) for the current and next fiscal year, "
                 "the analyst count, and the year-ago figure each growth is struck "

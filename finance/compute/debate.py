@@ -24,8 +24,8 @@ HOLDING_REASON = "Held position → running deep analysis (override with --quick
 UNKNOWN_GAP = ("broker holding check unavailable — depth resolved as if not held; "
                "a live holding would have escalated to deep")
 
-VALID_AXES = {"valuation", "growth_durability", "balance_sheet_risk", "governance",
-              "technical_structure"}
+# A long-term verdict argues the business and its price, never the chart.
+VALID_AXES = {"valuation", "growth_durability", "balance_sheet_risk", "governance"}
 ROUND_CAP = 3
 CROSS_EXAMINE = ("cross-examine: each side must answer the OPPONENT's axis directly "
                  "before restating its own")

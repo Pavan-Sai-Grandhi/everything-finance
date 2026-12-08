@@ -124,7 +124,7 @@ def test_render_is_complete_and_clean():
     with tempfile.TemporaryDirectory() as d:
         html = _render_fixture(d)
     labels = re.findall(r'data-screen-label="(\d\d)"', html)
-    check("19 slides render, numbered in order", labels == [f"{i:02d}" for i in range(1, 20)], labels)
+    check("18 slides render, numbered in order", labels == [f"{i:02d}" for i in range(1, 19)], labels)
     order = [html.find(t) for t in ("Company · origins", "Company · promoters", "Company · today",
                                     "Sector · the growth story", "Sector · standing", "· Valuation<",
                                     "· The debate", "Gaps, sources, papers")]
@@ -238,7 +238,7 @@ def test_daily_brief_render_is_complete_and_clean():
     check("act alert rendered with its command", "DMART" in html and "/deep-analysis DMART" in html)
     check("authored emphasis passes through (not escaped)", "<strong>SEBI chief</strong>" in html)
     check("position table state pill rendered", "SL-HIT" in html and "pill-slhit" in html)
-    check("one-thing rendered", "breaching its ₹3,866" in html)
+    check("one-thing rendered", "exit decision is overdue" in html)
     check("₹ is preserved, not mojibake", "₹" in html and "â\x82¹" not in html)
 
 
@@ -250,8 +250,8 @@ def test_changed_since_is_optional_and_renumbers():
         json.dump(data, open(path, "w"))
         html = open(render_report.render(path, "deep-analysis", out=os.path.join(d, "r.html"))).read()
     labels = re.findall(r'data-screen-label="(\d\d)"', html)
-    check("no prior run -> no 'what changed' slide, deck renumbers to 18",
-          labels == [f"{i:02d}" for i in range(1, 19)] and "Since the last run" not in html, labels)
+    check("no prior run -> no 'what changed' slide, deck renumbers to 17",
+          labels == [f"{i:02d}" for i in range(1, 18)] and "Since the last run" not in html, labels)
     check("contents list follows the deck, not authored numbers",
           re.search(r"The story</span><span[^>]*>04<", html), html.count("The story"))
 
@@ -292,7 +292,7 @@ def test_projection_without_story_slides_renders_labelled_gaps():
         html = open(render_report.render(path, "deep-analysis", out=os.path.join(d, "r.html"))).read()
     check("each absent story slide keeps its place with a labelled gap",
           html.count("NOT IN THIS RUN") == 3
-          and len(re.findall(r'data-screen-label="\d\d"', html)) == 19)
+          and len(re.findall(r'data-screen-label="\d\d"', html)) == 18)
 
 
 def test_render_failure_names_the_template_line():
@@ -423,10 +423,6 @@ def test_line_chart_missing_observations():
     series = [{'values': [10, 12, None, 14, 15], 'color': charts.BAR}]
     html = charts.line_svg(series, ['a', 'b', 'c', 'd', 'e'])
     check('line breaks at missing observations', html.count('<polyline ') == 2)
-    html = charts.candles_levels([10, 12, None, 14, None], [None, 11, None, 13, None], [])
-    check('missing latest close has no current-price marker', '<circle ' not in html)
-    check('technical close line breaks at missing observations', html.count('stroke="' + charts.INK + '"') == 2)
-    check('empty technical chart is a labelled gap', 'data-gap' in charts.candles_levels([], [], []))
     check('unobserved line is a labelled gap', 'data-gap' in charts.line_svg([{'values': [None], 'color': charts.BAR}], ['a']))
     html = charts.line_svg([{'values': [1, 2], 'color': '\" onload=\"alert(1)'}], ['a', 'b'])
     check('line color cannot inject SVG attributes', 'onload' not in html)

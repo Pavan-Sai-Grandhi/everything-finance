@@ -28,7 +28,7 @@ is that argument in one cited line; `conceded: true` only if you concede that po
 ```
 <!-- debate-block
 side: <bull|bear>   round: <N>
-axis: <valuation|growth_durability|balance_sheet_risk|governance|technical_structure>
+axis: <valuation|growth_durability|balance_sheet_risk|governance>
 claim: <top argument, one cited line>
 conceded: false | true
 new_evidence: false | true

@@ -183,4 +183,41 @@ r = relval.relative_read({"pe": 20, "peer_pe": [10, 20, 30],
 check("two matching invalid P/E bases do not validate a comparison",
       not r["peer_read_counts"], r)
 
+from finance.compute.relval import combined_stance as cs
+
+def stance(*args):
+    return cs(*args)["stance"]
+
+check("med: cheap on both views is Undervalued", stance(0.5, -0.15, "med", "undervalued") == "Undervalued")
+check("med: cheap DCF, fair multiples is Fair", stance(0.5, 0.1, "med", "fair") == "Fair")
+check("med: cheap DCF without a relative read cannot call cheap",
+      stance(1.0, 0.4, "med", "not computable") == "Fair")
+check("med: one dear view and none cheap is Overvalued", stance(-0.5, -0.8, "med", "fair") == "Overvalued")
+check("med: cheap against dear cancels to Fair", stance(0.5, 0.1, "med", "overvalued") == "Fair")
+check("the market-rate margin carries the read over the method rate",
+      cs(0.3, -0.2, "med", "undervalued")["mos_basis"] == "market"
+      and stance(0.3, -0.2, "med", "undervalued") == "Undervalued")
+check("without a market view the method rate is used and said so",
+      cs(None, -0.5, "med", "fair")["mos_basis"] == "method"
+      and any("method rate" in r for r in cs(None, -0.5, "med", "fair")["reasons"]))
+check("a 25% margin is the bar either way",
+      stance(0.24, 0, "high", None) == "Fair" and stance(0.25, 0, "high", None) == "Undervalued"
+      and stance(-0.25, 0, "high", None) == "Overvalued")
+check("high: a cheap DCF leads unless the multiples say dear",
+      stance(0.4, 0.1, "high", "fair") == "Undervalued" and stance(0.4, 0.1, "high", "overvalued") == "Fair")
+check("high: a fair DCF is not lifted by cheap multiples", stance(0.1, 0, "high", "undervalued") == "Fair")
+check("low: the multiples lead", stance(-0.36, -0.73, "low", "fair") == "Fair")
+check("low: cheap multiples with a fair DCF sanity band is Undervalued",
+      stance(0.1, 0, "low", "undervalued") == "Undervalued")
+check("low: cheap multiples against a dear DCF are held at Fair",
+      stance(-0.5, -0.6, "low", "undervalued") == "Fair")
+check("low: with no relative read the DCF can warn of dearness",
+      stance(-0.3, -0.5, "low", "not computable") == "Overvalued")
+check("nothing to read is unknown, not Fair", stance(None, None, "med", None) == "unknown")
+try:
+    cs(0.1, 0.1, "medium", "fair")
+    check("an unknown confidence grade is refused", False)
+except ValueError:
+    check("an unknown confidence grade is refused", True)
+
 summary()

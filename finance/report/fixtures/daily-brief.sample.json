@@ -32,8 +32,8 @@
   },
 
   "alerts": [
-    { "sev": "act", "ticker": "DMART", "badge": "ACT",
-      "text": "Close ₹3,830 breached ₹3,866 thesis-invalidation level — alert fired on Friday's close. Position nearly at cost (avg ₹3,853). Stay-or-exit call needed before Monday open.",
+    { "sev": "watch", "ticker": "DMART", "badge": "WATCH",
+      "text": "Close ₹3,830 crossed the ₹3,800 trim-review level (DCF dear-above) on Friday. A review, not an exit: the thesis rides on Q3 store additions.",
       "cmd": "/deep-analysis DMART" },
     { "sev": "act", "ticker": "IRCTC", "badge": "ACT",
       "text": "SL-HIT since 29 Jun (threshold ₹505). CMP ₹485 is 28.6% below avg ₹679. Thesis invalidated; position is stale and underwater — needs a hard exit decision, not more time.",
@@ -100,7 +100,7 @@
     ]
   },
 
-  "one_thing": "DMART closed ₹3,830 on Friday, breaching its ₹3,866 thesis-invalidation level — the act-alert is live, and the stay-or-exit call needs to be made before Monday's open.",
+  "one_thing": "IRCTC sits 28.6% below its average cost with its thesis invalidated — the exit decision is overdue.",
 
   "footer": "Sources: Upstox (holdings, avg prices) · IndMoney (position list) · NSE filings (KPITTECH, CDSL, DMART, PRAJIND, DIXON, IRCTC) · Google News RSS · NSE flows (28 Aug session) · market-analysis posture (as of 27 Aug). Sensex not returned by index fetch — gap. Sector day-data estimated from news; no per-sector OHLC fetched."
 }

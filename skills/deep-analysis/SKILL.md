@@ -1,6 +1,6 @@
 ---
 name: deep-analysis
-description: Full multi-agent investment debate on a single Indian stock — six lenses (the company's story and its people; the sector's growth story; the numbers, with the annual report and concalls read directly; management integrity & skill; valuation triangulating a story-driven DCF with relative multiples; news sentiment; technical), then bull vs bear researchers debate, and a portfolio-manager issues the verdict, synthesized into one readable report deck. Use whenever the user asks to analyze, research, deep-dive, evaluate, or form a view on a specific ticker or company name ("should I buy X?", "what do you think of Tata Motors?"), even if they don't say "deep analysis". Its fundamentals-only mode is also the home of the fundamental read without the debate — "are the fundamentals good?", "is X fundamentally sound?", "fundamental analysis of Y".
+description: Full multi-agent long-term investment debate on a single Indian stock — five lenses (the company's story and its people; the sector's growth story; the numbers, with the annual report and concalls read directly; management integrity & skill; valuation triangulating a story-driven DCF with relative multiples; news sentiment), then bull vs bear researchers debate, and a portfolio-manager issues the verdict, synthesized into one readable report deck. Use whenever the user asks to analyze, research, deep-dive, evaluate, or form a view on a specific ticker or company name ("should I buy X?", "what do you think of Tata Motors?"), even if they don't say "deep analysis". Its fundamentals-only mode is also the home of the fundamental read without the debate — "are the fundamentals good?", "is X fundamentally sound?", "fundamental analysis of Y".
 argument-hint: "TICKER (NSE symbol or company name) [--quick | --deep | --fundamentals]"
 allowed-tools: Read, Write, Agent, Skill, mcp__indmoney__*, mcp__plugin_everything-finance_indmoney__*, mcp__kite__*, mcp__plugin_everything-finance_kite__*, mcp__upstox__*, mcp__plugin_everything-finance_upstox__*, mcp__finance-market__*, mcp__plugin_everything-finance_finance-market__*, mcp__finance-company__*, mcp__plugin_everything-finance_finance-company__*, mcp__finance-personal__resolve_holdings, mcp__plugin_everything-finance_finance-personal__resolve_holdings, mcp__finance-workflow__*, mcp__plugin_everything-finance_finance-workflow__*
 ---
@@ -32,13 +32,13 @@ financials.
 |---|---|---|---|---|
 | `quick` | none, structured data only | one pass here | none | 0 |
 | `standard` (default) | fetched in phase 0 | financials, management, valuation, news, sector | one contest pass | 8 |
-| `deep` | fetched in phase 0 | all six (adds technical) | up to 3 bull/bear rounds | 10–14 |
+| `deep` | fetched in phase 0 | the same five | up to 3 bull/bear rounds | 9–13 |
 | `fundamentals` | fetched in phase 0 | financials, management, valuation | none | 4 |
 
 `quick` is the elimination screen: keep, reject or review with cited reasons, no score, no deck.
-`standard` is the full investment judgment; timing (technical) is left out because timing does not
-eliminate a stock, while an industry with no growth story does. `deep` brings back the chart and
-the iterative debate for finalists.
+`standard` is the full investment judgment; `deep` adds the iterative debate for finalists and
+holdings. Neither reads the chart: a long-term verdict argues the business and its price, and
+entry timing is the separate `technical-analysis` skill.
 
 1. A fundamentals-only request ("are the fundamentals good?") means appending `--fundamentals` to
    the argument string.
@@ -55,8 +55,9 @@ the iterative debate for finalists.
 Record the mode, the reason and the gaps; the synthesis reports all three.
 
 **Build on the last run.** `get_prior_run(skill="deep-analysis", subject=TICKER)`
-(`skill="fundamentals"` in fundamentals mode). If one exists, read it and pass the prior verdict
-and levels to the legs as context; the deck then carries a "what changed since" slide.
+(`skill="fundamentals"` in fundamentals mode). If one exists, read its verdict-block
+and pass it to the legs as context and to the portfolio-manager, which grades it first
+(`methods/verdict.md` → *The prior call*); the deck then carries a "what changed since" slide.
 
 ## 3. Phase 0: you run it, no agent
 
@@ -97,7 +98,6 @@ papers go in `agents_dir` (valuation writes `dcf.md` and `dcf-inputs.yml`, manag
 | `management-analysis` | `everything-finance:field-analyst` | company name, document paths and outlines | standard, deep, fundamentals |
 | `news-scan` | `everything-finance:field-analyst` | company name | standard, deep |
 | `sector-analysis` | `everything-finance:terminal-analyst` | sector, the ticker as focus stock, the peer list, document paths and outlines, the cached body when fresh | standard, deep |
-| `technical-analysis` | `everything-finance:terminal-analyst` | none | deep |
 
 Issue every `Agent` call of the wave in one message when the host allows parallel agents;
 otherwise run them one at a time with the same scope. Wait the way the host supports: if it
@@ -107,7 +107,7 @@ check the file before rerunning.
 
 Each leg writes its full report (its machine-read block, then `## Findings`, then `## Detail`) and
 returns only its digest and path (`finance/contracts.md` → *Convention: leg digest*). Downstream
-agents and the writer receive paths; you never hold six reports at once.
+agents and the writer receive paths; you never hold five reports at once.
 
 The financials leg reports `clean_eps`; the valuation leg derives its own adjustment from the same
 rows in the same wave. Where the two disagree, the synthesis names both and says which the verdict
@@ -130,18 +130,27 @@ used. A failed leg is a gap and the run continues.
   output path. A `genuinely split` lean adds a one-line suggestion to re-run `deep`; it never
   escalates on its own.
 - **`deep`**: fork `everything-finance:debate-researcher` twice per round, once with `side: bull`
-  and once with `side: bear`, starting with the six leg paths in round 1. After each round, call
+  and once with `side: bear`, starting with the five leg paths in round 1. After each round, call
   `decide_debate_round(bull=<bull debate-block>, bear=<bear debate-block>, round=<N>)`. While it
   escalates, re-fork each side with its own previous report, the other side's, the round number
   and the returned `directive`, verbatim. Name the files `bull-r<N>.md` and `bear-r<N>.md`. Record
   `rounds_run`, the stop reason, and whether the sides ever met on one axis. An `ok:false` result
   means a digest broke its contract: report it, do not treat it as convergence.
+- **The ceiling** (standard and deep): `bound_call(integrity_gate=<management-block integrity>,
+  integrity_flags=<count of FLAG in management-block integrity_checks>,
+  financials_verdict=<financials-block verdict>, value_stance=<valuation-block combined_stance>,
+  sector_story=<sector-block story>, dcf_mos=<valuation-block dcf_mos as a fraction>,
+  held=<yes|no|unknown>)`. A failed leg passes its field as missing; the tool treats it as not met.
 - **Verdict** (standard and deep): fork `everything-finance:portfolio-manager` once with its
   output path (`agents_dir/verdict.md`), the leg paths, the debate paths, `position` (`{held, qty,
-  avg_cost, unrealised_pct}` from step 2), `debate` (`{rounds_run, stopped_because, engaged}`)
-  and the market context. Pass facts, not rulings: it holds its own judging method.
-- **`fundamentals`**: no debate, no verdict agent. The deck renders the sector and technical slots
-  as `not run (fundamentals)`; there is no entry, stop, target or sizing. An integrity FAIL is the
+  avg_cost, unrealised_pct}` from step 2), `debate` (`{rounds_run, stopped_because, engaged}`),
+  `ceiling` (`{ceiling, allowed, reasons}`), the prior verdict-block when one exists, and the
+  market context. Pass facts, not rulings: it holds its own judging method.
+- **Check the call**: `bound_call(…, call=<verdict call>)`. On `call_ok: false`, re-fork the
+  portfolio-manager once with the breach named. If it is still outside, the call becomes HOLD for
+  a holder or AVOID otherwise, and the breach is a recorded gap.
+- **`fundamentals`**: no debate, no verdict agent. The deck renders the sector slots
+  as `not run (fundamentals)`; there is no entry zone or sizing. An integrity FAIL is the
   headline: AVOID whatever the numbers say.
 
 ## 6. Synthesis and the deck
@@ -161,17 +170,20 @@ publishing fails, leave staging in place and report the gap; the Stop hook retri
 from this session.
 
 In chat, from the digests you already hold: the verdict, the two strongest opposing arguments, the
-sector's growth story in one line with its stance, and the invalidation level. In fundamentals
+sector's growth story in one line with its stance, and the invalidation event. In fundamentals
 mode: the fundamentals verdict, the integrity gate, the intrinsic-value range with DCF confidence,
 and the two strongest flags.
 
 ## Alerts (`manage_alerts`, `created_by: deep-analysis`)
 
-- `reanalyze_due`: `due` = today plus the verdict's review cadence, `subject_type: stock`,
+- `reanalyze_due`: `due` = the verdict's review trigger, normally the next results, since the
+  invalidation is a business event tested at that filing; `subject_type: stock`,
   `severity: watch`, `suggest: "/deep-analysis <TICKER>"`, `dedup_key: reanalyze-<TICKER>`.
-- `price_cross` at the invalidation level: for a long thesis `metric: close`, `op: "<"`,
-  `level: <invalidation>`, `severity: act`, `text: "thesis invalidation level"`,
-  `dedup_key: invalidate-<TICKER>`.
+- A valuation review level, `severity: watch`, `suggest: "/deep-analysis <TICKER>"`,
+  `dedup_key: valuation-<TICKER>`: for a holder, `metric: close`, `op: ">"`,
+  `level: <dcf_dear_above>`, `text: "price above the DCF's dear level: review for trim"`; for
+  anyone else, `op: "<"`, `level: <dcf_cheap_below>`, `text: "price below the DCF's cheap level:
+  review for entry"`. A price level prompts a re-run, never an exit.
 - On a BUY, an `opportunity` alert: `severity: watch`, `text` = the one-line thesis,
   `suggest: "/trade-tracker <TICKER>"`, `dedup_key: opp-<TICKER>`.
 

@@ -1,6 +1,7 @@
 """The plugin's hook entry point: `python -m finance.report.hook <session|subagent|stop>`.
 
-session   SessionStart: the India date, the session id report publication uses, and RULES.md.
+session   SessionStart: the India date, the session id report publication uses, the alerts that
+          fired since the last check, and RULES.md.
 subagent  SubagentStart: RULES.md as additionalContext for the plugin's own agents.
 stop      Stop: archive this session's ready report bundles and deliver any the user asked for.
 """
@@ -12,6 +13,7 @@ import sys
 from zoneinfo import ZoneInfo
 
 from finance import paths
+from finance.compute import alerts
 from finance.report import publication
 from finance.report.telegram import deliver_report as deliver
 
@@ -28,6 +30,41 @@ def _plugin_agents():
     return {p.stem for p in (ROOT / "agents").glob("*.md")}
 
 
+def _alert_lines(cwd):
+    """Evaluate the session directory's alert inbox; lines for what fired and what still waits.
+    A session without an inbox gets nothing, and a failure is one line, never a broken start."""
+    if not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd):
+        return []
+    previous = os.getcwd()
+    try:
+        os.chdir(cwd)
+        if not os.path.isdir(paths.state_dir("alerts", create=False)):
+            return []
+        env = alerts.manage("evaluate")
+        waiting = [a for a in alerts.load_open(gaps=[]) if a.get("status") == "triggered"]
+    except Exception as exc:  # noqa: BLE001 — a session must start even if the check cannot run
+        return [f"everything-finance alerts: check unavailable ({type(exc).__name__})."]
+    finally:
+        os.chdir(previous)
+    fired = (env.get("data") or {}).get("fired") or []
+    lines = []
+    if fired:
+        lines.append("everything-finance alerts fired since the last check (tell the user first):")
+        for a in fired:
+            price = f" close {a['fired_close']:g}" if "fired_close" in a else ""
+            act = a.get("action") or {}
+            suggest = f" -> {act['suggest']}" if act.get("suggest") else ""
+            lines.append(f"- [{a['severity']}] {a['subject']['id']}{price} on {a['fired_on']}: "
+                         f"{act.get('text', a['kind'])}{suggest}")
+    earlier = [a for a in waiting if a["id"] not in {f["id"] for f in fired}]
+    if earlier:
+        lines.append(f"everything-finance alerts: {len(earlier)} earlier triggered alert(s) still await "
+                     "dismissal (/alert-manager list): " + ", ".join(sorted({a['subject']['id'] for a in earlier})))
+    for gap in env.get("gaps") or []:
+        lines.append("everything-finance alerts gap: " + gap)
+    return lines
+
+
 def session_context(payload):
     session = payload.get("session_id") if isinstance(payload, dict) else None
     today = datetime.now(ZoneInfo("Asia/Kolkata"))
@@ -35,6 +72,7 @@ def session_context(payload):
              "09:15–15:30 IST, subject to exchange holidays. This is not a live market-status check."]
     if isinstance(session, str) and session.strip():
         lines.append("Report publication session_id (literal data): " + json.dumps(session))
+    lines += _alert_lines(payload.get("cwd") if isinstance(payload, dict) else None)
     return "\n".join(lines) + "\n\n" + _rules()
 
 

@@ -41,10 +41,10 @@ These become the fields of the `report.json` projection.
 3. **Sector tone**: top two and bottom two from the context's `sectors.leaders` and
    `sectors.laggards`.
 4. **Alerts and actions**: the inbox the rest of the plugin fills.
-   1. `manage_alerts(action="evaluate", prices=…, as_of=<today>)` with decision-source
-      observations only: `get_quote` for current health and a completed-session close from
-      `get_history` for `close` triggers. An intraday quote is not a close; broker prices, costs
-      and watchlist entries are not market data. Print fired alerts with their `action.text`.
+   1. `manage_alerts(action="evaluate")`: it checks every completed close since each alert was set,
+      so a crossing on a day without a brief still fires. Print fired alerts with their
+      `fired_on`, `fired_close` and `action.text`, then the `triggered` alerts still awaiting
+      dismissal from the list.
    2. List due date alerts (`sip_due`, `reanalyze_due`, `revalidate_due`, `rebalance_due`).
    3. For a `check` alert, print its `action.suggest` command for the user to run.
    4. Lead with `severity: act`. Dismissing and snoozing are `alert-manager`'s job.

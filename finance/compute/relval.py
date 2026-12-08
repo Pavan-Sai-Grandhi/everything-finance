@@ -1,4 +1,5 @@
-"""Peer-median P/E, own-band percentile and PEG, returned by `run_dcf`.
+"""Peer-median P/E, own-band percentile and PEG, returned by `run_dcf`, and the one
+combined valuation stance `reconcile_valuation` returns.
 
 `pe` and every `peer_pe` must be trailing-twelve-month. Bare numbers arrive here, so a breach
 is undetectable, and an annualised figure among them skews a +/-10% band by ~8% — enough to
@@ -131,3 +132,75 @@ def relative_read(figures):
         "own_band_percentile": pct, "peg": peg(pe, g_val), "peg_caveat": PEG_CAVEAT,
         "growth_basis": g_basis, "relative_stance": stance, "gaps": gaps,
     }
+
+
+MOS_BAR = 0.25                       # the discount a DCF read needs before it calls cheap or dear
+STANCES = ("Undervalued", "Fair", "Overvalued")
+CONFIDENCES = ("low", "med", "high")
+
+
+def _dcf_read(mos):
+    if mos is None:
+        return None
+    return "Undervalued" if mos >= MOS_BAR else "Overvalued" if mos <= -MOS_BAR else "Fair"
+
+
+def combined_stance(dcf_mos_market, dcf_mos, dcf_confidence, relative_stance):
+    """One Undervalued / Fair / Overvalued from the DCF and the relative read, weighted by DCF
+    confidence (`methods/valuation.md` → *Reconcile and grade confidence*).
+
+    Deliberately asymmetric: "Undervalued" needs the views to agree, or a high-confidence DCF
+    the multiples do not contradict; "Overvalued" needs one view dear and neither cheap. The
+    DCF read is at the market's implied return when that view exists, else the method rate.
+    Returns {stance, led_by, dcf_read, relative_read, mos_basis, reasons}."""
+    if dcf_confidence not in CONFIDENCES:
+        raise ValueError(f"dcf_confidence must be one of {CONFIDENCES}")
+    mos_market, mos_method = f(dcf_mos_market), f(dcf_mos)
+    basis = "market" if mos_market is not None else "method" if mos_method is not None else None
+    dcf = _dcf_read(mos_market if mos_market is not None else mos_method)
+    rel = {"undervalued": "Undervalued", "fair": "Fair",
+           "overvalued": "Overvalued"}.get(str(relative_stance).lower())
+    reasons = []
+    if basis == "method":
+        reasons.append("no market-rate view: the DCF read is at the method rate")
+    if rel is None:
+        reasons.append("relative read not computable: nothing corroborates the DCF")
+
+    if dcf is None and rel is None:
+        led_by, stance = "none", None
+        reasons.append("no valuation read survived: stance unknown")
+    elif dcf_confidence == "low" or dcf is None or rel is None and dcf_confidence != "high":
+        # One usable view. The relative read leads a weak DCF; a lone view may warn of
+        # dearness but cannot call cheap on its own, except a high-confidence DCF.
+        lone = rel if (dcf_confidence == "low" or dcf is None) and rel is not None else dcf
+        led_by = "relative" if lone is rel and rel is not None else "dcf"
+        other = dcf if led_by == "relative" else rel
+        if lone == "Overvalued":
+            stance = "Overvalued"
+        elif lone == "Undervalued" and other is not None and other != "Overvalued":
+            stance = "Undervalued"
+        else:
+            stance = "Fair"
+            if lone == "Undervalued":
+                reasons.append("cheap on one view only: Undervalued needs the views to agree")
+    elif dcf_confidence == "high":
+        led_by = "dcf"
+        if dcf == "Undervalued" and rel != "Overvalued":
+            stance = "Undervalued"
+        elif "Overvalued" in (dcf, rel) and "Undervalued" not in (dcf, rel):
+            stance = "Overvalued"
+        else:
+            stance = "Fair"
+    else:
+        led_by = "both"
+        if dcf == rel == "Undervalued":
+            stance = "Undervalued"
+        elif "Overvalued" in (dcf, rel) and "Undervalued" not in (dcf, rel):
+            stance = "Overvalued"
+        else:
+            stance = "Fair"
+            if "Undervalued" in (dcf, rel):
+                reasons.append("cheap on one view only: Undervalued needs the views to agree")
+    return {"stance": stance or "unknown", "led_by": led_by, "dcf_read": dcf,
+            "relative_read": rel, "mos_basis": basis, "dcf_mos_market": mos_market,
+            "dcf_mos": mos_method, "reasons": reasons}

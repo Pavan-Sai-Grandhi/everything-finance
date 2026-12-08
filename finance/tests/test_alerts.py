@@ -71,6 +71,31 @@ check("load_open filters by subject", len(alerts.load_open("INFY")) == 1)
 check("load_open subject accepts dict",
       len(alerts.load_open({"id": "TCS"})) == 1)
 
+from unittest import mock
+
+
+def _history(series):
+    """A prices.history stand-in serving fixed raw closes per symbol; unknown symbols fail."""
+    def fake(symbol, period="1y", adjusted=False):
+        rows = series.get(symbol)
+        if rows is None:
+            return {"ok": False, "data": {"candles": []}, "gaps": [f"no data for {symbol}"]}
+        return {"ok": True, "data": {"candles": [{"date": d, "close": c} for d, c in rows]}, "gaps": []}
+    return fake
+
+
+def _evaluate(series, today):
+    with mock.patch.object(alerts.prices, "history", _history(series)), \
+         mock.patch.object(alerts, "_india_today", return_value=today):
+        return alerts.evaluate(alerts.load_open())
+
+
+def _set_updated(alert_id, day):
+    a = [x for x in alerts.load_all() if x["id"] == alert_id][0]
+    a["updated_at"] = day
+    alerts._save(a)
+
+
 _isolated()
 m = alerts.create(created_by="x", subject={"type": "stock", "id": "RELIANCE"}, kind="price_cross",
                   trigger={"metric": "close", "op": "<", "level": 1450},
@@ -78,23 +103,67 @@ m = alerts.create(created_by="x", subject={"type": "stock", "id": "RELIANCE"}, k
 nofire = alerts.create(created_by="x", subject={"type": "stock", "id": "TCS"}, kind="price_cross",
                        trigger={"metric": "close", "op": "<", "level": 1000},
                        action={"text": "stop"}, dedup_key="t")
-due = alerts.create(created_by="x", subject={"type": "stock", "id": "INFY"}, kind="reanalyze_due",
+before = alerts.create(created_by="x", subject={"type": "stock", "id": "SBIN"}, kind="price_cross",
+                       trigger={"metric": "close", "op": "<", "level": 700},
+                       action={"text": "stop"}, dedup_key="s")
+up = alerts.create(created_by="x", subject={"type": "stock", "id": "HDFCBANK"}, kind="price_cross",
+                   trigger={"metric": "close", "op": ">", "level": 750},
+                   action={"text": "re-entry"}, dedup_key="hb")
+intraday = alerts.create(created_by="x", subject={"type": "stock", "id": "INFY"}, kind="price_cross",
+                         trigger={"metric": "close", "op": "<", "level": 1400},
+                         action={"text": "stop"}, dedup_key="inf")
+due = alerts.create(created_by="x", subject={"type": "stock", "id": "ITC"}, kind="reanalyze_due",
                     trigger={"due": "2026-06-01"}, action={"text": "recheck"}, dedup_key="i")
 chk = alerts.create(created_by="x", subject={"type": "stock", "id": "HDFC"}, kind="time_stop",
                     trigger={"check": "trade-tracker", "args": {"symbol": "HDFC"}},
                     action={"text": "run tracker"}, dedup_key="h")
+lost = alerts.create(created_by="x", subject={"type": "stock", "id": "GONE"}, kind="price_cross",
+                     trigger={"metric": "close", "op": "<", "level": 10},
+                     action={"text": "stop"}, dedup_key="g")
+for alert in (m, nofire, before, up, intraday, lost):
+    _set_updated(alert["id"], "2026-06-10")
+series = {
+    # crossed on 06-12 and recovered by the next check: the path still catches it
+    "RELIANCE": [("2026-06-09", 1500), ("2026-06-11", 1480), ("2026-06-12", 1440), ("2026-06-16", 1490)],
+    "TCS": [("2026-06-10", 3500), ("2026-06-16", 3400)],
+    # crossed only before the alert was set: no fire
+    "SBIN": [("2026-06-05", 650), ("2026-06-10", 720), ("2026-06-16", 710)],
+    "HDFCBANK": [("2026-06-10", 727), ("2026-06-15", 760)],
+    # only today's unfinished bar crosses: not a close yet
+    "INFY": [("2026-06-15", 1450), ("2026-06-17", 1390)],
+}
+fired, gaps = _evaluate(series, "2026-06-17")
+by_id = {a["id"]: a for a in fired}
+check("evaluate fires a crossing between checks", m["id"] in by_id, fired)
+check("evaluate dates the crossing from the close that made it",
+      by_id.get(m["id"], {}).get("fired_on") == "2026-06-12" and by_id[m["id"]]["fired_close"] == 1440,
+      by_id.get(m["id"]))
+check("evaluate fires an upward cross", up["id"] in by_id)
+check("evaluate skips an un-breached level", nofire["id"] not in by_id)
+check("evaluate ignores a cross from before the alert was set", before["id"] not in by_id)
+check("evaluate leaves today's unfinished bar for the next check", intraday["id"] not in by_id)
+check("evaluate fires a past-due date, dated by its due day",
+      by_id.get(due["id"], {}).get("fired_on") == "2026-06-01", by_id.get(due["id"]))
+check("evaluate ignores {check:} triggers", chk["id"] not in by_id)
+check("a symbol without closes is a labelled gap, not a fire",
+      lost["id"] not in by_id and any("GONE" in g for g in gaps), gaps)
+stored = {a["id"]: a for a in alerts.load_all()}
+check("evaluate persists triggered status with the crossing in the log",
+      stored[m["id"]]["status"] == "triggered"
+      and "close 1440 on 2026-06-12 (< 1450)" in stored[m["id"]]["log"][-1]["note"], stored[m["id"]]["log"])
+again, _ = _evaluate(series, "2026-06-18")
+check("a triggered alert does not fire twice", m["id"] not in {a["id"] for a in again}, again)
+check("the next check picks up yesterday's close", intraday["id"] in {a["id"] for a in again}, again)
 
-market = {"date": "2026-06-17",
-          "prices": {"RELIANCE": {"close": 1400}, "TCS": {"close": 3500}}}
-fired = alerts.evaluate_cheap(alerts.load_open(), market)
-ids = {a["id"] for a in fired}
-check("evaluate_cheap fires breached metric", m["id"] in ids)
-check("evaluate_cheap fires past-due", due["id"] in ids)
-check("evaluate_cheap skips un-breached metric", nofire["id"] not in ids)
-check("evaluate_cheap ignores {check:} triggers", chk["id"] not in ids)
-check("evaluate_cheap persists triggered status",
-      alerts.set_status(m["id"], "triggered") and
-      [a for a in alerts.load_all() if a["id"] == m["id"]][0]["status"] == "triggered")
+rearmed = alerts.create(created_by="x", subject={"type": "stock", "id": "RELIANCE"}, kind="price_cross",
+                        trigger={"metric": "close", "op": "<", "level": 1300},
+                        action={"text": "stop"}, dedup_key="r")
+check("a refresh with a new level re-arms a triggered alert",
+      rearmed["status"] == "open" and "re-armed" in rearmed["log"][-1]["note"], rearmed)
+same = alerts.create(created_by="x", subject={"type": "stock", "id": "HDFCBANK"}, kind="price_cross",
+                     trigger={"metric": "close", "op": ">", "level": 750},
+                     action={"text": "re-entry"}, dedup_key="hb")
+check("a refresh with the same trigger keeps it triggered", same["status"] == "triggered", same)
 
 _isolated()
 exp = alerts.create(created_by="x", subject={"type": "stock", "id": "OLD"}, kind="custom",
@@ -178,7 +247,6 @@ try:
     check('alert ids cannot escape their directory',False)
 except ValueError:
     check('alert ids cannot escape their directory',True)
-from unittest import mock
 before=open(alerts._path(first['id']),'rb').read()
 with mock.patch.object(alerts.os,'replace',side_effect=OSError('fixture disk failure')):
     try:
@@ -190,7 +258,8 @@ check('failed status publication preserves previous alert',open(alerts._path(fir
 _isolated()
 prior=alerts.create(**args,dedup_key='dismissed')
 alerts.set_status(prior['id'],'done')
-check('stale snapshot cannot resurrect a dismissed alert',alerts.evaluate_cheap([prior],{'date':'2099-01-01'})==[])
+with mock.patch.object(alerts, "_india_today", return_value="2099-01-01"):
+    check('stale snapshot cannot resurrect a dismissed alert',alerts.evaluate([prior])==([],[]))
 reopened=alerts.create(**args,dedup_key='dismissed')
 check('new alert preserves completed history',reopened['id']!=prior['id'] and len(alerts.load_all())==2)
 
@@ -242,7 +311,32 @@ clash = alerts.manage("add", subject_id="DEDUPB", due="2030-09-01", text="two", 
 check("a rejected alert operation explains why, not just the exception type",
       first["ok"] and not clash["ok"] and any("dedup key" in g for g in clash["gaps"]), clash)
 
-env = alerts.manage("evaluate", prices={"NOPE": {"close": 1}}, as_of="2099-01-01")
-check("evaluate runs the cheap triggers through the inbox tool", env["ok"] and "fired" in env["data"], env)
-check("evaluate without prices is a labelled gap", not alerts.manage("evaluate")["ok"])
+with mock.patch.object(alerts.prices, "history", _history({})):
+    env = alerts.manage("evaluate")
+check("evaluate runs through the inbox tool and fetches its own closes",
+      env["ok"] and "fired" in env["data"], env)
+from finance.report import hook
+work = tempfile.mkdtemp()
+os.environ["EVERYTHING_FINANCE_ARTIFACTS"] = os.path.join(work, "artifacts")
+check("a session without an alert inbox gets no alert lines and no inbox created",
+      hook._alert_lines(work) == [] and not os.path.isdir(os.path.join(work, "artifacts", "state", "alerts")))
+stop = alerts.create(created_by="deep-analysis", subject={"type": "stock", "id": "KPITTECH"}, kind="price_cross",
+                     trigger={"metric": "close", "op": "<", "level": 593},
+                     action={"text": "entry review: below the DCF cheap level", "suggest": "/deep-analysis KPITTECH"},
+                     severity="watch", dedup_key="valuation-KPITTECH")
+_set_updated(stop["id"], "2026-08-13")
+with mock.patch.object(alerts.prices, "history",
+                       _history({"KPITTECH": [("2026-08-13", 620.5), ("2026-08-19", 589.1)]})), \
+     mock.patch.object(alerts, "_india_today", return_value="2026-12-08"):
+    lines = hook._alert_lines(work)
+check("session start reports a fired alert with its crossing and command",
+      any("KPITTECH close 589.1 on 2026-08-19" in l and "/deep-analysis KPITTECH" in l for l in lines), lines)
+with mock.patch.object(alerts.prices, "history", _history({})), \
+     mock.patch.object(alerts, "_india_today", return_value="2026-12-09"):
+    lines = hook._alert_lines(work)
+check("an already-triggered alert is listed as awaiting dismissal, not refired",
+      any("await" in l and "KPITTECH" in l for l in lines) and not any("fired since" in l for l in lines), lines)
+with mock.patch.object(alerts, "evaluate", side_effect=RuntimeError("boom")):
+    check("a failing check is one line, never a broken session start",
+          hook._alert_lines(work) == ["everything-finance alerts: check unavailable (RuntimeError)."])
 summary()

@@ -81,7 +81,7 @@ The deliverable is an actionable signal, so the path stops at the signal.
    need, and the reason for each reject. Name up to three keeps; leave a slot empty rather than
    fill it with an unchecked name.
 4. **Deep**, on confirmation: `deep-analysis <TICKER> --deep`. Present each verdict with its
-   invalidation level.
+   invalidation event.
 
 ## stocks · special situations
 

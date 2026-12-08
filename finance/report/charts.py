@@ -346,69 +346,6 @@ def score_ladder(rows, *, verdict_w="150px"):
     return "".join(out)
 
 
-# ── 10 · candles/close + level bands (technical) ──────────────────────────────────────────────
-def candles_levels(closes, ema, levels, *, band=None, cmp_label=None, px_h=630, vbw=1000, vbh=625):
-    """Daily close + a moving-average line, horizontal S/R levels, an optional accumulation band.
-
-    `levels` = [{price, kind: 'R'|'S', touches, note, side: 'left'|'right'}]; `band` = {low, high}.
-    y maps price to the viewBox over the priced min..max. Reference: mock slide 10."""
-    if (not closes or len(ema) != len(closes)
-            or not any(v is not None for v in closes)
-            or any(v is not None and (not _finite(v) or v <= 0) for v in closes + ema)
-            or any(not _finite(l.get("price")) or l["price"] <= 0 for l in levels)
-            or (band is not None and (not _finite(band.get("low")) or not _finite(band.get("high"))
-                                      or not 0 < band["low"] <= band["high"]))):
-        return '<p class="data-gap">Price chart unavailable — invalid or missing observations.</p>'
-    pxw = 1728
-    allp = [p for p in closes + ema if p is not None] + [l["price"] for l in levels]
-    if band:
-        allp += [band["low"], band["high"]]
-    pmin, pmax = min(allp), max(allp)
-    if pmax == pmin:
-        pmax += 1
-    pad = (pmax - pmin) * 0.10
-    pmin -= pad; pmax += pad
-    def yof(p):
-        return vbh - (p - pmin) / (pmax - pmin) * vbh
-    n = max(1, len(closes) - 1)
-    def xof(i):
-        return i / n * vbw
-    parts = []
-    if band:
-        y1, y2 = yof(band["high"]), yof(band["low"])
-        parts.append(f'<rect x="0" y="{y1:.1f}" width="{vbw}" height="{(y2 - y1):.1f}" '
-                     f'fill="{POS}" opacity="0.08"></rect>')
-    for l in levels:
-        y = yof(l["price"])
-        col = NEG if l["kind"] == "R" else POS
-        w = 2.6 if l.get("emphasis") else (1.6 if l["kind"] == "R" else 2)
-        dash = "" if l.get("emphasis") else ' stroke-dasharray="8 6"'
-        parts.append(f'<line x1="0" y1="{y:.1f}" x2="{vbw}" y2="{y:.1f}" stroke="{col}" '
-                     f'stroke-width="{w}"{dash} vector-effect="non-scaling-stroke"></line>')
-    parts.append(_polylines(ema, xof, yof, ACCENT, 3))
-    parts.append(_polylines(closes, xof, yof, INK, 4))
-    lasty = None
-    if closes[-1] is not None:
-        lastx = xof(len(closes) - 1)
-        lasty = yof(closes[-1])
-        parts.append(f'<circle cx="{lastx:.1f}" cy="{lasty:.1f}" r="7" fill="{INK}"></circle>')
-    for l in levels:
-        y = yof(l["price"])
-        col = NEG if l["kind"] == "R" else POS
-        side = l.get("side", "right")
-        if side == "left":
-            parts.append(_svg_text(8, y - 18, l["note"], vbw=vbw, vbh=vbh, pxw=pxw, pxh=px_h,
-                                   fill=col, anchor="start"))
-        else:
-            parts.append(_svg_text(vbw - 8, y - 18, l["note"], vbw=vbw, vbh=vbh, pxw=pxw, pxh=px_h,
-                                   fill=col, anchor="end"))
-    if cmp_label and lasty is not None:
-        parts.append(_svg_text(vbw - 8, lasty - 22, cmp_label, vbw=vbw, vbh=vbh, pxw=pxw, pxh=px_h,
-                               size=26, fill=INK, anchor="end"))
-    return (f'<svg viewBox="0 0 {vbw} {vbh}" preserveAspectRatio="none" '
-            f'style="width:100%;height:{px_h}px;overflow:visible;">{"".join(parts)}</svg>')
-
-
 # ── 11 · diverging bars (sentiment by fortnight) ──────────────────────────────────────────────
 def diverging_bars(values, labels, *, unit_px=40, bar_w="46%", half_h=88):
     """Bars above/below a zero baseline. `values` in −2..+2. Reference: mock slide 11."""

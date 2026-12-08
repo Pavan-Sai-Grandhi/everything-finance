@@ -168,7 +168,11 @@ Someone will read this over morning coffee and decide where their money goes. Wr
 - **Cut what carries nothing.** If a sentence would not change what the reader does, delete it.
   Length is a cost, not evidence of effort.
 
-## Trading discipline (every signal the plugin emits)
+## Trading discipline (every trade signal the plugin emits)
+
+A trade is a timed position from `discover --trade`, `strategy-manager`, `technical-analysis` or
+`trade-tracker`. A long-term investment call from `deep-analysis` is not a trade: it carries an
+entry zone, an allocation cap and a business-event invalidation, as `methods/verdict.md` sets out.
 
 - Never present an entry without a stoploss and a target. Minimum reward:risk 1.5, prefer 2 or more.
 - Size from risk, not conviction: risk per trade ≤ 1% of capital, so

@@ -1,9 +1,9 @@
 {%- import '_partials/components.html' as c -%}
 {#- The running order is defined once, here: slide numbers and the contents list both derive
     from it, so moving a slide renumbers the deck. Business before price — what the company is
-    and who runs it, whether its industry has a future, then the numbers, the value, the timing
+    and who runs it, whether its industry has a future, then the numbers, the value
     and the call. `changed` exists only when a prior run does. -#}
-{%- set deck_all = [('cover', 'Cover'), ('coverage', 'How to read'), ('changed', 'What changed'), ('glance', 'The six lenses'), ('story', 'The story'), ('people', 'The people'), ('overview', 'The business today'), ('sector_story', 'Sector — the growth story'), ('sector', 'Sector — standing'), ('scorecard', 'Financials — scorecard'), ('record', 'Financials — the record'), ('integrity', 'Management integrity'), ('dcf', 'Intrinsic value'), ('relative', 'The relative read'), ('news', 'News & filings'), ('technical', 'Technical structure'), ('debate', 'The debate'), ('invalidation', 'What changes the call'), ('gaps', 'Gaps & sources')] -%}
+{%- set deck_all = [('cover', 'Cover'), ('coverage', 'How to read'), ('changed', 'What changed'), ('glance', 'The five lenses'), ('story', 'The story'), ('people', 'The people'), ('overview', 'The business today'), ('sector_story', 'Sector — the growth story'), ('sector', 'Sector — standing'), ('scorecard', 'Financials — scorecard'), ('record', 'Financials — the record'), ('integrity', 'Management integrity'), ('dcf', 'Intrinsic value'), ('relative', 'The relative read'), ('news', 'News & filings'), ('debate', 'The debate'), ('invalidation', 'What changes the call'), ('gaps', 'Gaps & sources')] -%}
 {%- set deck = deck_all if r.changed_since else deck_all | rejectattr('0', 'equalto', 'changed') | list -%}
 {%- macro n(key) -%}{%- for k, _ in deck -%}{%- if k == key -%}{{ '%02d' % loop.index }}{%- endif -%}{%- endfor -%}{%- endmacro -%}
 {%- macro absent(label, key, section, title, text) -%}
@@ -101,8 +101,8 @@
 {% endcall %}
 {% endif %}
 
-{#- ============================================================ THE SIX LENSES -#}
-{% call c.slide('Six lenses', n('glance'), 'At a glance', r.meta.subject_date, r.glance.title, r.glance.lede, r.glance.footer) %}
+{#- ============================================================ THE FIVE LENSES -#}
+{% call c.slide('Five lenses', n('glance'), 'At a glance', r.meta.subject_date, r.glance.title, r.glance.lede, r.glance.footer) %}
   <div style="margin-top:48px;border:1px solid var(--rule);background:var(--card);flex:1;display:flex;flex-direction:column;">
     <div style="display:grid;grid-template-columns:300px 220px 1fr 300px;font-family:var(--mono);font-size:24px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);background:var(--paper2);border-bottom:1px solid var(--rule);">
       <div style="padding:20px 34px;">Lens</div><div style="padding:20px 0;">Stance</div><div style="padding:20px 0;">The read</div><div style="padding:20px 34px;text-align:right;">Confidence</div>
@@ -526,26 +526,6 @@
       </div>
       {% call c.details(r.news.storyline_label, mt='28px') %}{{ r.news.storyline }}{% endcall %}
     </div>
-  </div>
-{% endcall %}
-
-{#- ============================================================ TECHNICAL STRUCTURE -#}
-{% call c.slide('Technical', n('technical'), 'Technical', r.meta.subject_date, r.technical.title, r.technical.lede, r.technical.footer) %}
-  <div style="display:flex;flex-direction:column;gap:36px;margin-top:36px;">
-    <div style="display:grid;grid-template-columns:repeat({{ r.technical.metrics|length }},1fr);gap:24px;">
-      {% for m in r.technical.metrics %}
-      {{ c.metric_card(m.label, m.value, value_color='var(--'~m.tone~')' if m.tone else 'var(--ink)', value_size=30, pad='24px 28px', nowrap=true) }}
-      {% endfor %}
-    </div>
-    <div style="display:flex;flex-direction:column;">
-      {{ candles_levels(r.technical.chart.closes, r.technical.chart.ema, r.technical.chart.levels, band=r.technical.chart.band, cmp_label=r.technical.chart.cmp_label) | safe }}
-      <div style="display:flex;gap:26px;margin-top:14px;font-family:var(--mono);font-size:24px;color:var(--ink3);">
-        <span style="display:inline-flex;align-items:center;gap:8px;"><span style="width:26px;height:4px;background:#1C1F23;"></span>{{ r.technical.chart.close_legend }}</span>
-        {% if r.technical.chart.ema %}<span style="display:inline-flex;align-items:center;gap:8px;"><span style="width:26px;height:3px;background:#2C5B8F;"></span>50-EMA</span>{% endif %}
-        <span style="display:inline-flex;align-items:center;gap:8px;"><span style="width:26px;height:14px;background:#1B6E4F;opacity:.14;"></span>{{ r.technical.chart.band_legend }}</span>
-      </div>
-    </div>
-    <div style="border-top:2px solid var(--ink);padding-top:24px;font-size:28px;line-height:1.5;color:var(--ink2);max-width:1560px;">{{ r.technical.note }}</div>
   </div>
 {% endcall %}
 

@@ -169,7 +169,7 @@ check("same-axis directive is rebut", r["directive"] == D.REBUT, r)
 
 # different axes → escalate to cross-examine: neither side has tested the other
 r = D.next_round(
-    dig("technical_structure", "reclaimed the 200-DMA on rising volume"),
+    dig("growth_durability", "order book covers 3 years of revenue"),
     dig("valuation", "reverse-DCF implies 28% CAGR vs a 3-year stagnation"))
 check("different axes → ESCALATE", r["escalate"] is True, r)
 check("different-axes directive is cross-examine",
@@ -199,7 +199,7 @@ check("both-conceded reason", "both sides conceded" in r["reason"], r)
 # a concession outranks non-engagement — differing axes do not resurrect a
 # debate one side has already given up
 r = D.next_round(
-    dig("technical_structure", "uptrend intact", conceded=True),
+    dig("growth_durability", "order book intact", conceded=True),
     dig("valuation", "no margin of safety"))
 check("concession beats the differing-axes escalation", r["escalate"] is False, r)
 
@@ -210,12 +210,16 @@ check("restated identical claim → stop", r["escalate"] is False, r)
 check("restatement reason", "restate" in r["reason"], r)
 
 r = D.next_round(
-    dig("technical_structure", "broke 200-DMA on volume"),
-    dig("technical_structure", ""))
+    dig("balance_sheet_risk", "interest cover fell to 1.4x"),
+    dig("balance_sheet_risk", ""))
 check("empty claim → stop", r["escalate"] is False, r)
 check("empty claim is reported as a gap", any("bear" in g for g in r["gaps"]), r)
 
 # --- a malformed digest is a contract bug, reported as such -------------------
+r = D.next_round(dig("technical_structure", "broke the 200-DMA"),
+                 dig("valuation", "no margin of safety"))
+check("the chart is not a long-term debate axis", r["escalate"] is False and len(r["gaps"]) == 1, r)
+
 r = D.next_round(dig("vibes", "feels expensive"),
                                dig("vibes", "feels cheap"))
 check("unrecognised axis → stop", r["escalate"] is False, r)

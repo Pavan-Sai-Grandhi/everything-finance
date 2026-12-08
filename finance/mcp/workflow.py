@@ -4,6 +4,7 @@ from __future__ import annotations
 from finance import paths as _paths
 from finance.compute import alerts as _alerts
 from finance.compute import debate as _debate
+from finance.compute import verdict as _verdict
 from finance.compute import strategy_library as _library
 from finance.report import publication as _publication
 from finance.report import render as _render
@@ -24,10 +25,10 @@ SERVER = create(
                 "raise and daily-brief reads. `action`: list (open alerts, severity "
                 "first; `subject` filters to one id) | add | dismiss (needs "
                 "`alert_id`) | snooze (needs `alert_id` and `until`) | sweep (expire "
-                "the elapsed, un-snooze the due) | evaluate (fire the open price and date "
-                "triggers against `prices` {SYMBOL: {close, day_change_pct, ...}} observed "
-                "from decision sources, dated `as_of`; check triggers are left for a skill "
-                "run). An `add` needs `subject_id`, `text` "
+                "the elapsed, un-snooze the due) | evaluate (fire every open close trigger "
+                "that any completed session crossed since the alert was set, and every "
+                "date trigger now due; it reads the closes itself; check triggers are left "
+                "for a skill run). An `add` needs `subject_id`, `text` "
                 "and exactly one trigger: `metric`+`op`+`level` for a price watch, "
                 "`due` for a date reminder, or `check` for something needing a skill "
                 "run. `dedup_key` updates a matching open alert in place instead of "
@@ -45,14 +46,13 @@ def manage_alerts(action: str, alert_id: str | None = None, subject: str | None 
                   due: str | None = None, check: str | None = None,
                   text: str | None = None, suggest: str | None = None,
                   severity: str = "watch", expires_at: str | None = None,
-                  dedup_key: str | None = None, prices: dict | None = None,
-                  as_of: str | None = None) -> dict:
+                  dedup_key: str | None = None) -> dict:
     return _alerts.manage(action, alert_id=alert_id, subject=subject, until=until,
                           created_by=created_by, subject_type=subject_type,
                           subject_id=subject_id, kind=kind, metric=metric, op=op,
                           level=level, due=due, check=check, text=text,
                           suggest=suggest, severity=severity, expires_at=expires_at,
-                          dedup_key=dedup_key, prices=prices, as_of=as_of)
+                          dedup_key=dedup_key)
 
 
 @SERVER.tool(
@@ -116,6 +116,23 @@ def resolve_analysis_mode(args: str, symbol: str | None = None,
 )
 def decide_debate_round(bull: dict, bear: dict, round: int = 1) -> dict:
     return _debate.round_report(bull, bear, round_no=round)
+
+
+@SERVER.tool(
+    description="The strongest call the legs permit for a long-term verdict: pass the "
+                "management `integrity` gate and, when it is FLAG, `integrity_flags` (how many of the "
+                "seven checks flagged), the financials `verdict` (investment-grade | "
+                "watch | avoid), the valuation `combined_stance`, the sector `story`, the "
+                "method-rate `dcf_mos` as a fraction, and `held` (yes | no | unknown). "
+                "Returns `ceiling`, the `allowed` calls and the reasons. Call it before the "
+                "verdict to hand the portfolio-manager its bounds, and again with `call` to "
+                "check the verdict; `call_ok: false` means it exceeded them."
+)
+def bound_call(integrity_gate: str, financials_verdict: str, value_stance: str,
+               sector_story: str, dcf_mos: float | None, held: str,
+               integrity_flags: int | None = None, call: str | None = None) -> dict:
+    return _verdict.bound(integrity_gate, financials_verdict, value_stance, sector_story,
+                          dcf_mos, held, integrity_flags, call=call)
 
 
 @SERVER.tool(

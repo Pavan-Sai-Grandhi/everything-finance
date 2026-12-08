@@ -2,7 +2,7 @@
 
 **Consumers:** deep-analysis, the debate agents (debate-researcher, contest-researcher) and the
 portfolio-manager. **Sources, in priority order:** `varsity-fa`,
-`varsity-ta`, `damodaran`, `moneypurse`, `plugin`.
+`damodaran`, `moneypurse`, `plugin`.
 
 This file owns what belongs to no single lens: how the lenses combine into one call, and how the
 debate runs. Each lens's own method lives in its topic file.
@@ -14,24 +14,25 @@ debate runs. Each lens's own method lives in its topic file.
 | Financials | Do the numbers hold up, and what is this business? | `fundamentals.md` |
 | Valuation | What is it worth, and what does today's price assume? | `valuation.md` |
 | Management | Can the people running it be trusted with either? | `management.md` |
-| Technical | Where is the price in its own structure, and which level kills a thesis? | `technical.md` |
 | News | What is being said, and does a filing stand behind it? | `news.md` |
 | Sector | Will the industry be bigger and as profitable in five years, and does the stock swim with it? | `sectors/framework.md` and the sector file |
 
 A lens that could not run is uncertainty, never neutrality: name it in the gaps and price it as risk.
+
+The chart is not a lens of a long-term verdict. Where the price sits in its own structure says
+nothing about what the business will earn over years, and a nearby swing low makes a poor test of a
+thesis. Entry timing is the separate `technical-analysis` skill; it never changes the call.
 
 ## Combining the lenses [plugin]
 
 - **Integrity is a gate, not a weight.** A management integrity FAIL makes the call AVOID whatever
   the numbers, the chart or the valuation say. FLAG is a concern short of disqualifying, and
   "PASS (partial, k of 7)" is uncertainty; neither is a clean pass.
-- **Valuation is weighted by its own confidence** [damodaran]. A high-confidence DCF leads the
-  valuation call on margin of safety; medium corroborates; low (terminal-heavy, aggressive, a
-  bank or a violent cyclical) is a sanity band only, and relative valuation carries the call.
-  Never let a low-confidence DCF drive a buy on intrinsic value alone. Two margins of safety are
-  reported: `dcf_mos_market`, at the Indian market's own implied return, carries the stock call;
-  `dcf_mos`, at the build-up's rate, is the absolute read. Their difference is how dear the market
-  is, a sizing input.
+- **The valuation stance is computed, then carried unchanged.** `reconcile_valuation` combines the
+  DCF and the multiples by DCF confidence [damodaran] (`methods/valuation.md` → *Reconcile and
+  grade confidence*). `dcf_mos_market`, at the Indian market's own implied return, carries the
+  stance; `dcf_mos`, at the build-up's rate, is the absolute read, and BUY needs it non-negative
+  too. Their difference is how dear the market is, a sizing input.
 - **The sector's growth story bounds the call; its relative strength times it.**
   `structural_decline` caps the call at HOLD for a holder and AVOID for a new buyer, however cheap
   the stock: a cheap stock in a shrinking industry usually stays cheap. `structural_growth` with
@@ -39,6 +40,9 @@ A lens that could not run is uncertainty, never neutrality: name it in the gaps 
 - **Agreement across independent lenses is the strongest signal**, in either direction. A number
   is corroborated only when another leg reports the same metric from an independent source: the
   same metric, not similar digits, and not the same article read by two legs.
+- **Valuation is a fifth to a third of the decision** [moneypurse:aDxVzunmnxg@01:27]. The
+  business, its industry, its financials and its management carry the rest; a call whose only
+  driver is valuation says so and caps conviction at med.
 - **Market context governs sizing only.** `risk_off` or a wide volatility band tightens the
   allocation cap and the risk per trade; it never changes the call.
 
@@ -58,18 +62,48 @@ The action is one of BUY, ACCUMULATE, HOLD, TRIM, AVOID, EXIT, with conviction l
   intact" HOLD is a different object from a "we could not see enough" HOLD.
 - **Disagreement is the product.** If both sides still sound right after the debate, the call is
   usually HOLD or AVOID with the controlling uncertainty named, not a split-the-difference
-  ACCUMULATE. The reverse failure is a HOLD that rests on comfort: when valuation, price
-  structure and the debate's landing point agree, the call follows them.
+  ACCUMULATE. The reverse failure is a HOLD that rests on comfort: when the business evidence,
+  valuation and the debate's landing point agree, the call follows them.
 - **Conviction caps size**: a low-conviction BUY is a starter allocation only.
-- Every BUY or ACCUMULATE carries an entry zone, a stop and a target with the reward:risk stated,
-  an allocation cap as % of the portfolio, and the size formula from `RULES.md`.
-- Every call carries its **invalidation**, a checkable price level or fundamental event, and a
-  **review trigger**.
+- Every BUY or ACCUMULATE carries an **entry zone** (the price range over which the valuation
+  stance holds, from the valuation leg's grid), an **allocation cap** as % of the portfolio, and
+  how to build it: ACCUMULATE in tranches across results, a low-conviction BUY as a starter. A
+  long-term holding has no stop or target; it is sold when its thesis breaks.
+- Every call carries its **invalidation** as a checkable business event: a margin, cash-flow,
+  debt, order-book or governance condition at a named filing. A price level may be a **review
+  trigger**, never the invalidation. Every call also carries its **review trigger**, normally the
+  next results.
+
+## The call ceiling [plugin]
+
+`bound_call` (`finance/compute/verdict.py`) turns the legs into the strongest call they permit, and
+the verdict may not exceed it. Each positive call is earned on every requirement, and a missing or
+unreadable input fails it:
+
+- **BUY**: integrity a complete PASS, financials investment-grade, valuation Undervalued, cheap at
+  the method rate as well (`dcf_mos` ≥ 0), and a sector not in decline or a cyclical downswing.
+- **ACCUMULATE**: integrity PASS, partial PASS, or FLAG on at most two of the seven checks;
+  financials investment-grade; valuation
+  Undervalued, or Fair in a `structural_growth` or `cyclical_upswing` sector.
+- Otherwise no new capital: HOLD for a holder, AVOID for anyone else. Three or more flagged checks
+  are a pattern, not a lapse, and allow no new capital however good the rest looks
+  (`methods/management.md`: a pattern disqualifies even when no single number looks extreme).
+  Integrity FAIL leaves only EXIT or AVOID.
+
+The ceiling is a bound, not a target. The debate, conviction and the controlling uncertainty may
+put the call anywhere below it, and reaching the ceiling still needs the debate to land there.
+
+## The prior call [plugin]
+
+On a re-run, grade the prior verdict before making a new one: did its invalidation or its weakest
+load-bearing input resolve at the filing it named, and which way. A broken thesis is reported as
+broken; it is not repaired by moving its trigger. A thesis that held is evidence for conviction, a
+price move alone is not evidence either way.
 
 ## The debate [plugin]
 
-The verdict-relevant axes are `valuation`, `growth_durability`, `balance_sheet_risk`,
-`governance` and `technical_structure`.
+The verdict-relevant axes are `valuation`, `growth_durability`, `balance_sheet_risk` and
+`governance`.
 
 - **Round 1**: each side makes its three strongest arguments, every one tied to a specific figure,
   level or citation in a leg report, plus what would change its mind. No outside facts and no
@@ -93,7 +127,5 @@ The verdict-relevant axes are `valuation`, `growth_durability`, `balance_sheet_r
   opening ones.
 
 Side-specific weights: valuation alone is a weak lead bear argument unless extreme (a
-low-confidence, terminal-heavy DCF is itself a bear point), so pair it with a deterioration. The
-business, its industry, its financials and its management carry most of a decision, valuation a
-fifth to a third [moneypurse:aDxVzunmnxg@01:27]. A
+low-confidence, terminal-heavy DCF is itself a bear point), so pair it with a deterioration. A
 management integrity FAIL is near-fatal to a bull case: engage it or concede, never wave it away.

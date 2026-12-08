@@ -77,8 +77,13 @@ never hidden. It informs a decision; it never sizes a position.
    Report every `relative.gaps` entry: a void peer half changes what the stance may rest on. Add
    EV/EBITDA against peers where capital structures differ, and P/B with RoE for a lender or
    insurer.
-7. **Reconcile, grade and call it** per the method. A cap-tier valuation stance handed in is
-   context for the relative read only.
+7. **Grade DCF confidence, then reconcile**: grade low, med or high per the method, then
+   `reconcile_valuation(dcf_path=<dcf_path>, dcf_confidence=<grade>)`. Its `stance` is the
+   `combined_stance`, copied unchanged, with its `led_by` and `reasons` in the write-up; never
+   re-argue it. A cap-tier valuation stance handed in is context for the relative read only.
+8. **The entry zone**: `reconcile_valuation`'s `dcf_cheap_below` and `dcf_dear_above` are the
+   prices at which the DCF half of the stance turns. Report both; the portfolio-manager uses them
+   as the entry zone and the trim review level.
 
 ## Report
 

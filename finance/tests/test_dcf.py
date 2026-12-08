@@ -761,4 +761,19 @@ with tempfile.TemporaryDirectory() as view_root:
               venv['data']['market_view'])
         check('run_dcf names unsourced discount-rate inputs',
               sum('unsourced discount-rate input' in g for g in venv['gaps']) == 4, venv['gaps'])
+with tempfile.TemporaryDirectory() as tmp:
+    evidence = os.path.join(tmp, "dcf.json")
+    with open(evidence, "w") as fh:
+        json.dump({"margin_of_safety": -0.157, "intrinsic_value_per_share": 147.0,
+                   "market_view": {"margin_of_safety": 0.506, "intrinsic_value_per_share": 262.25},
+                   "relative": {"relative_stance": "undervalued"}}, fh)
+    rec = dcf.reconcile(evidence, "med")
+    check("reconcile reads the persisted DCF and returns the combined stance",
+          rec["ok"] and rec["data"]["stance"] == "Undervalued" and rec["data"]["mos_basis"] == "market", rec)
+    check("reconcile returns the prices where the DCF read turns, on the stance's own basis",
+          rec["data"]["dcf_cheap_below"] == 209.8 and rec["data"]["dcf_dear_above"] == 349.67, rec["data"])
+    check("reconcile refuses an unknown confidence grade as a labelled gap",
+          not dcf.reconcile(evidence, "medium")["ok"])
+    check("reconcile on a missing file is a labelled gap",
+          not dcf.reconcile(os.path.join(tmp, "absent.json"), "med")["ok"])
 summary()

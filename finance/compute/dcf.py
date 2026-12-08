@@ -1120,3 +1120,25 @@ def run(ticker, inputs, relative=None, sensitivity=False, story=False, reverse=F
     if reverse:
         data["reverse_dcf"] = result.get("reverse_dcf")
     return spine.envelope(True, _SOURCE, data, gaps)
+
+
+def reconcile(dcf_path, dcf_confidence):
+    """The combined valuation stance for one `run_dcf` result, from its persisted evidence and
+    the analyst's DCF-confidence grade. The rule is `relval.combined_stance`."""
+    try:
+        result = spine.read_json(dcf_path)
+        view = result.get("market_view") or {}
+        rel = result.get("relative") or {}
+        data = relval.combined_stance(view.get("margin_of_safety"), result.get("margin_of_safety"),
+                                      dcf_confidence, rel.get("relative_stance"))
+        # The prices at which the DCF half of the stance turns: the entry and trim review levels.
+        value = spine.f(view.get("intrinsic_value_per_share")) if data["mos_basis"] == "market" \
+            else spine.f(result.get("intrinsic_value_per_share"))
+        data["dcf_cheap_below"] = round(value / (1 + relval.MOS_BAR), 2) if value else None
+        data["dcf_dear_above"] = round(value / (1 - relval.MOS_BAR), 2) if value else None
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        return spine.envelope(False, _SOURCE, {"dcf_path": dcf_path},
+                              [f"valuation not reconciled: {exc}"])
+    data["dcf_path"] = dcf_path
+    data["dcf_confidence"] = dcf_confidence
+    return spine.envelope(True, _SOURCE, data, [])

@@ -192,17 +192,22 @@ Two structural cases **override to low** whatever the grid says: **banks / NBFCs
 
 For a lender or insurer, run the DCF as an **equity-shaped** model rather than bending the firm-side levers silently: pass `model_shape: equity` alongside `base_revenue` = net income, `operating_margin` = 1.0, `tax_rate` = 0 (the stream is already post-tax), `sales_to_capital` = marginal return on reinvested equity/regulatory capital, `terminal_roic` = sustainable ROE, `net_debt` = 0, and a discount rate that is a **cost of equity, not WACC**. The engine rejects a visibly equity-shaped stream left under the default FCFF label. In equity mode it also rejects any explicit/terminal margin other than 1, any explicit/terminal tax rate other than 0, nonzero net debt, or a buildup with debt weight. Set terminal fields explicitly when adapting an existing FCFF input file; its old terminal margin/tax assumptions must not survive. The stance still leads on P/B×RoE and peer multiples — the equity DCF is the sanity band.
 
-**Combine into one stance, weighted by that grade:**
+**Combine into one stance, weighted by that grade** (enforced by `reconcile_valuation`,
+`finance/compute/relval.py` → `combined_stance`). The DCF reads cheap at a margin of safety of
++25% or more and dear at −25% or less [damodaran], at the market's implied return (`dcf_mos_market`)
+when `run_dcf` computed it, else at the method rate (`dcf_mos`), which is reported beside it as
+the absolute read.
 
 | DCF confidence | How the two views combine |
 |---|---|
-| high | Lead with the DCF — the intrinsic-vs-price gap drives the call; the relative read corroborates or qualifies |
-| med | DCF and relative carry equal weight; agreement raises conviction, disagreement lowers it |
-| low | Lean on the relative read; the DCF is a sanity band only, reported with its weakness stated |
+| high | The DCF leads: Undervalued when it reads cheap and the multiples do not read dear; Overvalued when either reads dear and neither cheap |
+| med | Equal weight: Undervalued only when both read cheap; Overvalued when either reads dear and neither cheap; otherwise Fair |
+| low | The multiples lead and the DCF is a sanity band: cheap multiples against a dear DCF are held at Fair |
 
-**When the relative read is void** — under three priced peers, or a basis mismatch — the *low* row has nothing to lean on. Say so: the stance rests on a low-confidence DCF and the own band alone, and the combined stance carries that as its stated weakness rather than borrowing confidence it does not have.
-
-Emit a single **Undervalued / Fair / Overvalued** with a margin-of-safety range blending the DCF intrinsic range and the relative read. The stance is the company's: weigh the DCF at the market's implied return (`dcf_mos_market`), and report the method-rate margin (`dcf_mos`) beside it as the absolute read. When the market view was skipped, the stance rests on `dcf_mos` and Findings says why.
+The rule is deliberately asymmetric [plugin]: calling a stock cheap needs agreement, calling it
+dear needs one view. **When the relative read is void** (under three priced peers, or a basis
+mismatch), a lone DCF may still read dear but cannot call cheap unless it is high-confidence; the
+stance carries that as its stated weakness rather than borrowing confidence it does not have.
 
 ## When the DCF is fragile
 
@@ -224,4 +229,4 @@ force DCF confidence to low.
 1. **Show a range, not a point — on the levers that matter.** Lead with the `story_sensitivity` grid (growth-path × explicit-and-terminal margin shifts) and its separate `duration` read; the single per-share number is the midpoint of an honest band, never a precise target. The terminal-WACC×terminal-growth grid is a secondary mechanical check: it leaves explicit WACC and operations unchanged, so it is not a coherent whole-company risk scenario and must not be labelled as one.
 2. **Margin of safety, not fair value = buy.** Damodaran/Graham: require a discount (commonly ≥ 25–30% below intrinsic) before acting, sized to how terminal-heavy and assumption-laden the model is.
 3. **Break your own story.** If a competitor launched a cheaper product tomorrow, which input collapses? If the whole thesis hangs on one heroic assumption, say that out loud.
-4. **Say which view you trust.** The combined stance names whether the DCF or the multiples led it, and the confidence grade that decided.
+4. **Say which view you trust.** The combined stance names whether the DCF or the multiples led it (`led_by`), and the confidence grade that decided.

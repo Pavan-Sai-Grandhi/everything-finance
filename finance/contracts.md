@@ -15,10 +15,10 @@ fetched_at, data, gaps}`. No tool name appears on two servers.
 | server | tools |
 |---|---|
 | `finance-market` | `get_quote` `get_history` `get_technicals` `run_technical_screen` `get_indices` `get_index_valuation_history` `get_breadth` `get_flows` `get_macro` `get_market_context` `get_universe` `run_strategy_screen` `run_stock_scan` `run_sector_screen` `run_backtest` |
-| `finance-company` | `get_company_fundamentals` `get_documents` `run_fundamental_screen` `get_stock_ratios` `get_news` `get_filings` `get_shareholding` `get_corporate_actions` `get_analyst_estimates` `get_risk_inputs` `run_dcf` `run_governance_checks` |
+| `finance-company` | `get_company_fundamentals` `get_documents` `run_fundamental_screen` `get_stock_ratios` `get_news` `get_filings` `get_shareholding` `get_corporate_actions` `get_analyst_estimates` `get_risk_inputs` `run_dcf` `reconcile_valuation` `run_governance_checks` |
 | `finance-funds` | `resolve_fund` `screen_funds` `get_fund_holdings` `get_nav_history` `get_fund_scan` `get_fund_lookthrough` `run_debt_scenarios` |
 | `finance-personal` | `resolve_holdings` `review_allocation` `run_wealth` `categorize_transactions` `learn_merchant` `detect_recurring` `run_insurance_math` `check_trade` |
-| `finance-workflow` | `manage_alerts` `get_prior_run` `select_strategy` `review_strategy_performance` `resolve_analysis_mode` `decide_debate_round` `prepare_report` `render_report` `publish_report` `send_telegram` |
+| `finance-workflow` | `manage_alerts` `get_prior_run` `select_strategy` `review_strategy_performance` `resolve_analysis_mode` `decide_debate_round` `bound_call` `prepare_report` `render_report` `publish_report` `send_telegram` |
 
 Bulk lists (`candles`, `rows`, `positions`, `navs`, `items`, `funds`) **spill to disk**: the tool
 writes the full list and returns `data[<key>]` truncated plus `data[<key>_total]` and
@@ -88,7 +88,7 @@ never re-implemented in a skill:
 | `lookthrough.py` | `get_fund_lookthrough` | complete holdings + per-stock ratios → weighted portfolio valuation, cap tilt, concentration |
 | `debt_fund.py` | `run_debt_scenarios` | factsheet YTM, modified duration, TER → one-year return at yield −1, 0, +1 points (and any extra shifts) |
 | `rolling.py` | *(internal to `fund_scan`)* | rolling returns, the drawdown episode and monthly-SIP outcomes from a NAV series |
-| `dcf.py` + `relval.py` | `run_dcf` | sourced inputs → intrinsic value/share (+ optional grids) and the relative-multiples read, one answer; full JSON and the supplied inputs written to `stocks/<TICKER>/<date>/dcf-<hash>.json` |
+| `dcf.py` + `relval.py` | `run_dcf` `reconcile_valuation` | sourced inputs → intrinsic value/share (+ optional grids) and the relative-multiples read, one answer; full JSON and the supplied inputs written to `stocks/<TICKER>/<date>/dcf-<hash>.json`. `reconcile_valuation` turns that file plus the DCF-confidence grade into the one combined stance and the prices where the DCF read turns |
 | `governance.py` | `run_governance_checks` | annual-report figures → `remuneration` (`ratio_pct` vs the 11% total cap; `executive_ratio_pct` vs the 5%/10% MD/WTD cap only when `executive_remuneration` and `managing_directors` are given) and `auditor_fee` (fee YoY vs aligned revenue/profit series); PASS/FLAG/FAIL/NOT-CHECKED. Invalid inputs, or a fee with no revenue/profit series, are NOT-CHECKED. Read by `management-analysis` checks 1 and 5 |
 | `technicals.py` | `get_technicals` | one symbol's indicator columns and latest-bar patterns |
 | `holdings.py` | `resolve_holdings` | personal payload files → canonical positions (see below) |
@@ -99,8 +99,9 @@ never re-implemented in a skill:
 | `alerts.py` | `manage_alerts` | the alert inbox: list / add / dismiss / snooze / sweep / evaluate (see *Artifact: alert*) |
 | `strategy_library.py` | `select_strategy` `review_strategy_performance` | active spec × market context → the pick; verified closes → KEEP/OPTIMIZE/DEACTIVATE/REVIEW |
 | `debate.py` | `resolve_analysis_mode` `decide_debate_round` | the deep-analysis mode; whether the debate runs another round |
+| `verdict.py` | `bound_call` | the legs' integrity, financials, valuation and sector reads → the strongest call a long-term verdict may make, and whether a given call is within it |
 
-`test_{context,screen,stock_scan,sector_scan,backtest,trade_check,fund_scan,lookthrough,debt_fund,rolling,dcf,relval,governance,insurance_math,alerts,technicals,holdings,allocation,wealth,budget,strategy_library,debate}.py`;
+`test_{context,screen,stock_scan,sector_scan,backtest,trade_check,fund_scan,lookthrough,debt_fund,rolling,dcf,relval,governance,insurance_math,alerts,technicals,holdings,allocation,wealth,budget,strategy_library,debate,verdict}.py`;
 `backtest.py` from both sides — spec interpretation via `compute/strategy.py` in `test_screen.py`, and the
 Backtesting.py wiring (fill timing, cost, stop/target precedence, time-stop) in `test_backtest.py`.
 
@@ -584,16 +585,15 @@ their own blocks.
 
 | Producer | Block | Fields |
 |---|---|---|
-| `technical-analysis` | `technical-block` | `verdict`, `confidence`, `trend_stage`, `support`, `resistance`, `bull_invalidated_below`, `bear_invalidated_above`, `axis: technical_structure` |
 | `financial-analysis` | `financials-block` | `verdict`, `confidence`, `checklist_score` (PASS count of the applicable checks — 7, or fewer for financials where D/E/cash checks are NOT-APPLICABLE), `roce`, `de`, `cfo_ebitda`, `rev_cagr_5y`, **`clean_eps`**, **`eps_adjustments`**, `flags`, `axis: growth_durability` |
 | `management-analysis` | `management-block` | `integrity` (the hard gate), **`integrity_checks`** (all seven sub-checks, each PASS/FLAG/FAIL/NOT-CHECKED), `skill`, `overall_grade`, `confidence`, `axis: governance` |
-| `valuation-analysis` | `valuation-block` | `combined_stance`, `dcf_mos`, **`dcf_mos_market`** (margin of safety at the market's own implied return; `n/a` when `run_dcf` skipped its market view), `dcf_confidence`, **`terminal_weight`**, `pe`, **`pe_basis`**, **`eps_adjustments`**, `peg`, `peer_median_pe`, **`peers_priced`**, **`ev_ebitda`**, `relative_stance`, `axis: valuation` |
+| `valuation-analysis` | `valuation-block` | `combined_stance` (from `reconcile_valuation`, unchanged), `led_by`, **`dcf_cheap_below`**/**`dcf_dear_above`** (the prices where the DCF read turns: entry zone and trim review level), `dcf_mos`, **`dcf_mos_market`** (margin of safety at the market's own implied return; `n/a` when `run_dcf` skipped its market view), `dcf_confidence`, **`terminal_weight`**, `pe`, **`pe_basis`**, **`eps_adjustments`**, `peg`, `peer_median_pe`, **`peers_priced`**, **`ev_ebitda`**, `relative_stance`, `axis: valuation` |
 | `news-scan` | `news-block` | `sentiment_score` (−2…+2), `confidence`, `recurring_theme`, `next_event`, `axis: growth_durability` |
 | `sector-analysis` | `sector-block` | `sector`, `rs_class`, `story` (`structural_growth`\|`cyclical_upswing`\|`mature`\|`cyclical_downswing`\|`structural_decline`), `story_confidence`, `stance`, `confidence`, `focus_position`. The portfolio-manager reads `story` as a bound on the call. |
 | `deep-analysis` (`quick` mode) | `quick-block` | `verdict ∈ {keep, reject, review}`, `lean` (one line), `flags`, `reasons`, `gaps`. A screen from structured data only, run in the current context with no sub-agents. Discover keeps the scan order among keeps and lists `review` separately. `keep` is not a BUY or an integrity pass. |
 | `contest-researcher` | `contest-block` | `lean ∈ {bull, bear, genuinely split}`, `axis`, one-line `bull`, one-line `bear` |
 | `debate-researcher` (`side: bull` and `side: bear`) | `debate-block` | `side`, `round`, `axis`, `claim`, `conceded`, `new_evidence` |
-| `portfolio-manager` | `verdict-block` | `call`, `conviction`, **`value_stance`**, **`action_driver`**, `invalidation`, `review`, `integrity_gate`, `integrity_partial`, **`evidence`**, **`weakest_load_bearing_input`** |
+| `portfolio-manager` | `verdict-block` | `call` (one of `bound_call`'s `allowed`), `conviction`, **`value_stance`**, **`action_driver`**, `invalidation` (a business event), `review`, **`prior_call`** (`held`\|`broken`\|`unresolved`\|`none`), `integrity_gate`, `integrity_partial`, **`evidence`**, **`weakest_load_bearing_input`** |
 
 An **integrity FAIL** in `management-block` overrides every other lens. `FLAG` is a concern short of
 disqualifying, and `PASS (partial, k of 7)` means some checks could not run; neither may reach `verdict-block` as `PASS`.
@@ -602,7 +602,7 @@ disqualifying, and `PASS (partial, k of 7)` means some checks could not run; nei
 to decide the next round in `deep`: it escalates while the sides still have something to test — **different**
 axes (cross-examination) or the **same** axis with distinct unconceded claims (rebuttal). A concession, an
 identical claim, `new_evidence: false` on both sides after round 1, or round 3 ends it. `axis` must be one of
-`valuation, growth_durability, balance_sheet_risk, governance, technical_structure`; anything else is a broken
+`valuation, growth_durability, balance_sheet_risk, governance`; anything else, the chart included, is a broken
 contract (`ok:false`), not a converged debate. Every field's type is checked first (the string `"false"` is not
 a concession). A `contest-block` lean of `genuinely split` makes the synthesis suggest a deep re-run; it never
 auto-escalates.
@@ -659,7 +659,7 @@ slot's **labelled gap** — never a fabricated number, zero or blank; an empty p
 `"none"`; a missing chart series shows its gap notice. `coverage.brief` is the ≤10-line Telegram brief.
 The shape is one key per deck slide, in the deck's running order (`meta, cover, coverage, changed_since?,
 glance, story, people, overview, sector_story, sector, scorecard, record, integrity, dcf, relative, news,
-technical, debate, invalidation, gaps`). The template owns the order, the slide numbers and the contents
+debate, invalidation, gaps`). The template owns the order, the slide numbers and the contents
 list; the projection carries no numbering. `story` and `people` come from the management paper's
 `## Story & people`, `sector_story` from the sector paper's `### The growth story`, `changed_since` only
 when a prior run exists. `integrity.skill` rows carry `grade` (STRONG/ADEQUATE/WEAK), never a score;
@@ -696,18 +696,20 @@ curates. **Schema/logic:** `finance/compute/alerts.py`. **Location:** one file p
 | `created_by` | producing skill |
 | `subject` | `{type: stock\|fund\|strategy\|portfolio\|sector\|market, id}` |
 | `kind` | `price_cross\|filing_act_on\|time_stop\|regime_change\|revalidate_due\|reanalyze_due\|rebalance_due\|sip_due\|sector_refresh_due\|opportunity\|investigate\|custom` |
-| `trigger` | one of `{metric,op,level}` (cheap), `{due}` (date), `{check, args}` (needs a skill run) |
+| `trigger` | one of `{metric: close, op, level}` (price), `{due}` (date), `{check, args}` (needs a skill run) |
 | `action` | `{text, suggest}` — human-facing verdict + optional command to surface |
 | `severity` | `info\|watch\|act` |
 | `status` | `open\|triggered\|snoozed\|done\|expired` |
 | `dedup_key` | producers set this so re-runs update in place, never pile up |
 
-**Functions:** `create` (dedups on `dedup_key`), `load_open(subject=None)`, `evaluate_cheap(alerts, market_data)`
-(fires `metric`/`due` from already-fetched data; ignores `{check}`), `set_status`, `snooze`, `sweep`, `manage`
-(the `manage_alerts` surface: list/add/dismiss/snooze/sweep/evaluate, `list` ordered `act`→`watch`→`info`;
-`evaluate` takes `prices` `{SYMBOL: {metric: value}}` and `as_of`).
-**Invariant:** alerts evaluate only when a skill runs (no cron); `daily-brief`/`alert-manager` never place an
-order or auto-run a `{check}`. `test_alerts.py`.
+**Functions:** `create` (dedups on `dedup_key`; a refresh that changes a `triggered` alert's trigger re-arms it
+as `open`), `load_open(subject=None)`, `evaluate(alerts)` (fires a stock `close` trigger when any completed close
+since `updated_at` crossed it, and a `due` trigger on or after its date; reads raw daily closes through
+`sources.prices.history`, never today's unfinished bar; records the crossing in the log and returns
+`(fired, gaps)` with `fired_on`/`fired_close`; ignores `{check}`), `set_status`, `snooze`, `sweep`, `manage`
+(the `manage_alerts` surface: list/add/dismiss/snooze/sweep/evaluate, `list` ordered `act`→`watch`→`info`).
+**Invariant:** the SessionStart hook evaluates the session's alerts and prints what fired, so a crossing
+surfaces without a `daily-brief`; nothing evaluates `{check}` alerts or places an order. `test_alerts.py`.
 
 ## Artifact: watchlist
 **Producer/consumer:** `daily-brief` (auto-adds *vetted* opportunities, recommends pruning; never
