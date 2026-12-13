@@ -72,8 +72,9 @@ The deliverable is an actionable signal, so the path stops at the signal.
 ## stocks · invest
 
 1. **Scan**: `run_stock_scan(spec=<investment spec>, top=<N>)`: the spec's query, intersected
-   with its universe and ranked by `ranking.metric`. No entry, exit or size: this picks what to
-   deep-dive, not when to enter.
+   with its universe, ranked by `ranking.metric` and passed through the spec's gates. No entry,
+   exit or size: this picks what to deep-dive, not when to enter. Hand each name's gate fields
+   (`rs_class`, `technical_hit_on`, `earnings_breakout`) to its triage.
 2. **Quick triage**: one `everything-finance:terminal-analyst` worker per candidate runs
    `deep-analysis <TICKER> --quick` with the candidate's scan data and criteria; run them one at a
    time if the host cannot run them in parallel. Each returns keep, reject or review.
@@ -90,9 +91,11 @@ The deliverable is an actionable signal, so the path stops at the signal.
    say so.
 2. **Events**: one `get_filings(symbol, days=90)` per name. Its act-on items carry buybacks,
    demergers, mergers, delistings, open offers, rights and preferential issues, and its
-   `corporate_actions` list the splits, bonuses and special dividends. Do not also call
+   `corporate_actions` list the splits, bonuses and special dividends; its order-win act-on items
+   and its JV, capacity and capex monitor items are the business events. Do not also call
    `get_corporate_actions`.
-3. **Classify** each hit into the method's eight event types; drop the no-signal ones.
+3. **Classify** each hit into the method's event types, the eight corporate actions and the three
+   business events (JV or tie-up, large order, capacity commissioned); drop the no-signal ones.
 4. **Judge the value creation, not the event**: hand a survivor with a real case to
    `deep-analysis <TICKER> --quick`, then `--deep` on confirmation.
 

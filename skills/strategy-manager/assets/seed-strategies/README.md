@@ -7,7 +7,7 @@ Copy a seed into `finance.paths.state_dir("strategies")` and keep it `draft` unt
 ## Validation by purpose
 
 - **Trading:** most swing seeds only have coarse `compute_filters`, which do not define a retest, a reversal candle, a trendline touch or a Fibonacci impulse. Write an explicit `entry.signal` (and register any missing feature in `compute/ta.py`) before testing the idea; the engine refuses a spec without one. `range_low` and `measured_move` use the engine's lookback range, not a hand-picked candle. Backtest the final rules, with costs and out-of-sample data, before activating. A backtest of the coarse filters does not validate the strategy described.
-- **Investment:** validate the Tickertape query, universe and ranking. Active means the screen runs; it is not a buy recommendation.
+- **Investment:** validate the Tickertape query, universe, ranking and any gates. `soic-inflection-invest` stacks three gates (RS turning, a recent gap-up on volume, an earnings breakout); expect a short or empty list on most days, and drop the technical gate before loosening the others. Active means the screen runs; it is not a buy recommendation.
 - **Funds:** validate the category, scan window, AUM floor and shortlist size against `get_fund_scan`. The scan window is not the investor's holding period.
 
 ## What each swing seed still needs

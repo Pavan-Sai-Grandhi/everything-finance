@@ -15,7 +15,7 @@ fetched_at, data, gaps}`. No tool name appears on two servers.
 | server | tools |
 |---|---|
 | `finance-market` | `get_quote` `get_history` `get_technicals` `run_technical_screen` `get_indices` `get_index_valuation_history` `get_breadth` `get_flows` `get_macro` `get_market_context` `get_universe` `run_strategy_screen` `run_stock_scan` `run_sector_screen` `run_backtest` |
-| `finance-company` | `get_company_fundamentals` `get_documents` `run_fundamental_screen` `get_stock_ratios` `get_news` `get_filings` `get_shareholding` `get_corporate_actions` `get_analyst_estimates` `get_risk_inputs` `run_dcf` `reconcile_valuation` `run_governance_checks` |
+| `finance-company` | `get_company_fundamentals` `get_documents` `run_fundamental_screen` `get_stock_ratios` `get_news` `get_filings` `get_shareholding` `get_corporate_actions` `get_analyst_estimates` `get_risk_inputs` `run_dcf` `reconcile_valuation` `run_governance_checks` `get_earnings_breakout` |
 | `finance-funds` | `resolve_fund` `screen_funds` `get_fund_holdings` `get_nav_history` `get_fund_scan` `get_fund_lookthrough` `run_debt_scenarios` |
 | `finance-personal` | `resolve_holdings` `review_allocation` `run_wealth` `categorize_transactions` `learn_merchant` `detect_recurring` `run_insurance_math` `check_trade` |
 | `finance-workflow` | `manage_alerts` `get_prior_run` `select_strategy` `review_strategy_performance` `resolve_analysis_mode` `decide_debate_round` `bound_call` `prepare_report` `render_report` `publish_report` `send_telegram` |
@@ -79,7 +79,7 @@ never re-implemented in a skill:
 |---|---|---|
 | `context.py` | `get_market_context` | the market-of-record digest (see *Artifact: market-context*) |
 | `screen.py` | `run_strategy_screen` | trading spec → shortlist with entry/stop/target/qty per candidate |
-| `stock_scan.py` | `run_stock_scan` | investment spec: universe ∩ quality gate → rank by momentum → top-N shortlist (no entry/exit; see *Artifact: stock-scan shortlist*) |
+| `stock_scan.py` | `run_stock_scan` | investment spec: universe ∩ quality gate → rank by momentum → optional technical, RS-class and earnings-breakout gates → top-N shortlist (no entry/exit; see *Artifact: stock-scan shortlist*) |
 | `sector_scan.py` | `run_sector_screen` | sectoral indices → RS-vs-Nifty ranked + classified → top-N (see *Artifact: sector-scan shortlist*) |
 | `relative_strength.py` | *(internal to `stock_scan`/`sector_scan`)* | windowed returns + Leading/Improving/Weakening/Lagging classification — the one RS definition |
 | `backtest.py` | `run_backtest` | trading spec → historical expectancy, profit factor, drawdown vs buy-and-hold |
@@ -90,6 +90,7 @@ never re-implemented in a skill:
 | `rolling.py` | *(internal to `fund_scan`)* | rolling returns, the drawdown episode and monthly-SIP outcomes from a NAV series |
 | `dcf.py` + `relval.py` | `run_dcf` `reconcile_valuation` | sourced inputs → intrinsic value/share (+ optional grids) and the relative-multiples read, one answer; full JSON and the supplied inputs written to `stocks/<TICKER>/<date>/dcf-<hash>.json`. `reconcile_valuation` turns that file plus the DCF-confidence grade into the one combined stance and the prices where the DCF read turns |
 | `governance.py` | `run_governance_checks` | annual-report figures → `remuneration` (`ratio_pct` vs the 11% total cap; `executive_ratio_pct` vs the 5%/10% MD/WTD cap only when `executive_remuneration` and `managing_directors` are given) and `auditor_fee` (fee YoY vs aligned revenue/profit series); PASS/FLAG/FAIL/NOT-CHECKED. Invalid inputs, or a fee with no revenue/profit series, are NOT-CHECKED. Read by `management-analysis` checks 1 and 5 |
+| `inflection.py` | `get_earnings_breakout` | the `quarters` table → `earnings` (`Net Income`) and `revenue` (`Total Revenue`), each `{status: yes/no/unknown, quarter, latest, prior_high, prior_high_quarter, pct_of_prior_high, quarters_since_prior_high, yoy_pct, quarters_compared}`. `yes` means the latest quarter is positive and above every earlier published quarter; fewer than eight earlier quarters, or an unpublished latest, is `unknown` with a gap. Read by `financial-analysis` (*Inflection: what is new*) |
 | `technicals.py` | `get_technicals` | one symbol's indicator columns and latest-bar patterns |
 | `holdings.py` | `resolve_holdings` | personal payload files → canonical positions (see below) |
 | `allocation.py` | `review_allocation` | a tagged book → breakdowns, drift and concentration flags (see *Allocation engine*) |
@@ -181,7 +182,7 @@ under a hashed key. Responses the provider marks as failed, or that are malforme
 Consumers: `get_company_fundamentals` / `run_fundamental_screen`, read by `financial-analysis`,
 `valuation-analysis`, and `discover` / `strategy-manager` (fundamental cut). Envelope forms:
 - `fetch(symbol, sections=None)` → `data:{symbol, name, sid, ratios:{name:value}, pnl_10y:{columns,period_kinds,rows}, balance_sheet_10y:{…}, cash_flow_10y:{…}, quarters:{…}, shareholding:{columns,rows}, peers:[{symbol,name,sid,ttm_pe,pb}], documents:{annual_reports:[{label,url}], concalls:[{label,url}]}}`. `period_kinds` parallels `columns` (`FY`/`TTM`/`interim`). Each peer row carries its own **trailing** multiples from the same response, so the relative read needs no per-peer call; an unpublished multiple is `None`. `sections` narrows both answer and **work** (only those endpoints are called — what keeps `get_documents` to one screener fetch); a narrowed read does not populate the day cache, only a full one does. An unknown section name refuses the request before any fetch. A malformed section returns its empty value and a gap; the other sections are unaffected. The cache key includes any explicit sid override.
-- `screen(query, limit=1000)` → `data:{query, count, candidates:[…]}`, biggest market cap first. `query` is `FIELD >/< VALUE` clauses joined by `AND` over Tickertape's screener field names; `>=`/`<=` and an unresolvable name **refuse the whole query** (a half-resolved query returns companies that never passed the cut). Repeated bounds on one field keep the tightest; contradictory bounds or a non-numeric threshold refuse the query. Each returned row is re-checked against every bound, and rows that fail or lack the field are dropped with a gap.
+- `screen(query, limit=1000)` → `data:{query, count, candidates:[…], sids:{symbol: sid}}`, biggest market cap first. `sids` is Tickertape's own id from each returned row, so a consumer can fetch a candidate's financials without the ticker search, which misses some listed names. `query` is `FIELD >/< VALUE` clauses joined by `AND` over Tickertape's screener field names; `>=`/`<=` and an unresolvable name **refuse the whole query** (a half-resolved query returns companies that never passed the cut). Repeated bounds on one field keep the tightest; contradictory bounds or a non-numeric threshold refuse the query. Each returned row is re-checked against every bound, and rows that fail or lack the field are dropped with a gap.
 
 Line-item labels are **Tickertape's own vocabulary**, and three mean less than their name suggests:
 - `Taxes & Other Items` (`incToi`) lumps tax with the non-controlling interest — no effective tax rate is
@@ -350,10 +351,10 @@ under a fixed precedence.
 
 **`purpose`: `trading` (default) | `investment`.** A **trading** spec carries every block below and is
 validated by backtest. An **investment** spec (feeds `discover stocks --invest`) carries `universe`,
-`screening.fundamental` (a richer business-quality query), `ranking` (`metric` ∈ `return_12m | return_6m |
+`screening.fundamental` (a richer business-quality query), the optional `screening.technical` (`compute_filters` true together on one bar within `within_sessions`), `screening.relative_strength.classes` and `screening.earnings_breakout`, `ranking` (`metric` ∈ `return_12m | return_6m |
 rs_vs_nifty`, `top_n`) and `regime_required` **only** — it OMITS `entry`/`exit`/`sizing`/
 `expectancy_assumptions`. It is not backtested: `status` goes `draft → active` on a **completeness check**
-(universe resolvable, query fields resolve, ranking metric known), and there is no optimize loop.
+(universe resolvable, query fields resolve, ranking metric known, gates well-formed), and there is no optimize loop.
 `select_strategy(purpose=…)` filters by it and ranks investment specs by recency (they have no expectancy).
 
 Key blocks and who reads them:
@@ -422,9 +423,12 @@ never a fabricated list. The fallback keeps its original path and `as_of` date. 
 ## Artifact: stock-scan shortlist
 **Producer:** `run_stock_scan` (on `compute/stock_scan.py`). **Consumer:** `discover` (`stocks --invest`).
 **Location:** `paths.report_dir("discover")/stock-scan.json` (or `out`). **Shape:** `{as_of, purpose:
-investment, spec, ranking_metric, universe:{source, screened, in_universe, ranked, shortlisted}, gates:{query,
-max_survivors}, market_context, shortlist:[{rank, symbol, metric_value, returns, rs_vs_nifty}], report_path}`.
-The screen ∩ universe is ranked by `ranking.metric` (`return_12m|return_6m|rs_vs_nifty`) and capped to top N;
+investment, spec, ranking_metric, universe:{source, screened, in_universe, ranked, gated, shortlisted}, gates:{query,
+max_survivors, technical, rs_classes, earnings_breakout}, market_context, shortlist:[{rank, symbol, metric_value,
+returns, rs_vs_nifty, rs_class?, technical_hit_on?, earnings_breakout?, revenue_confirms?}], report_path}`.
+The screen ∩ universe is ranked by `ranking.metric` (`return_12m|return_6m|rs_vs_nifty`), walked best-first
+through the spec's gates (RS class, then technical, then earnings breakout; a gated field appears only when its
+gate ran) and capped to top N. A name a gate cannot evaluate is dropped with a gap, never passed;
 **no entry/exit/sizing** — this chooses what to deep-dive, and `deep-analysis quick` judges the survivors.
 
 ## Artifact: sector-scan shortlist

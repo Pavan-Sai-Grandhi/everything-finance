@@ -625,11 +625,11 @@ def screen(query, limit=1000, fresh=False):
     was asked for, and a candidate that never passed the quality cut looks identical to one
     that did.
     """
-    empty = {"query": query, "count": 0, "candidates": []}
+    empty = {"query": query, "count": 0, "candidates": [], "sids": {}}
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         return _envelope(False, "Tickertape", empty, ["screen limit must be a positive integer"])
     # Old caches contain candidates accepted without validating the returned projection.
-    key = hashlib.sha256(f"validated-v2|{query}|{limit}".encode("utf-8")).hexdigest()[:20]
+    key = hashlib.sha256(f"validated-v3|{query}|{limit}".encode("utf-8")).hexdigest()[:20]
     cache = tickertape.cache_path("screen", key)
     cached = _read_cache(cache, fresh)
     if cached is not None:
@@ -656,7 +656,7 @@ def screen(query, limit=1000, fresh=False):
     rows = response.get("results") if isinstance(response, dict) else None
     if not isinstance(rows, list):
         return _envelope(False, "Tickertape", empty, ["screen response has no valid results list"])
-    candidates, seen, rejected = [], set(), 0
+    candidates, seen, rejected, sids = [], set(), 0, {}
     for row in rows:
         stock = row.get("stock") if isinstance(row, dict) else None
         info = stock.get("info") if isinstance(stock, dict) else None
@@ -677,6 +677,9 @@ def screen(query, limit=1000, fresh=False):
         if sym and sym not in seen:
             seen.add(sym)
             candidates.append(sym)
+            sid = row.get("sid")
+            if isinstance(sid, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9&_.-]*", sid):
+                sids[sym] = sid
 
     candidates = candidates[:limit]
     if rejected:
@@ -684,7 +687,8 @@ def screen(query, limit=1000, fresh=False):
                     "projected values or values that fail the requested bounds")
     stats = response.get("stats")
     total = _f(stats.get("count")) if isinstance(stats, dict) else None
-    data = {"query": query, "count": len(candidates), "candidates": candidates}
+    data = {"query": query, "count": len(candidates), "candidates": candidates,
+            "sids": {s: sids[s] for s in candidates if s in sids}}
     if total is not None and total > len(rows):
         gaps.append(f"source reports {total:g} matches; only {len(rows)} rows were supplied "
                     "for verification (raise `limit` for broader coverage)")

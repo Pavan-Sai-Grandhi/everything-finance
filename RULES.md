@@ -84,7 +84,7 @@ news article about a policy points to the document; it is never the source of it
 | Server | Domain |
 |---|---|
 | `finance-market` | prices, technicals, index and market state, the universe, the strategy screens and backtests |
-| `finance-company` | one company: fundamentals, documents, filings, news, consensus, risk inputs, `run_dcf`, `run_governance_checks` |
+| `finance-company` | one company: fundamentals, documents, filings, news, consensus, risk inputs, `run_dcf`, `run_governance_checks`, `get_earnings_breakout` |
 | `finance-funds` | fund identity, screens, holdings, NAV, `get_fund_scan`, `get_fund_lookthrough` |
 | `finance-personal` | your money, computed from files you supply: `resolve_holdings`, `review_allocation`, `run_wealth`, the budget tools, `run_insurance_math`, `check_trade` |
 | `finance-workflow` | the plugin's own state: alerts, prior runs, the strategy library, deep-analysis run control, report bundles, rendering and delivery |

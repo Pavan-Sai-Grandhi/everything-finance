@@ -16,8 +16,8 @@ pick time against the live tape.
 `references/engine.md` is how `run_backtest` trades a spec.
 
 A spec's `purpose` is `trading` (the default: the full lifecycle, validated by backtest),
-`investment` (for `discover stocks --invest`: `universe`, `screening.fundamental`, `ranking` and
-`regime_required` only, validated by a completeness check, never optimized), or `fund` (a seed
+`investment` (for `discover stocks --invest`: `universe`, `screening.fundamental` plus its optional
+gates, `ranking` and `regime_required` only, validated by a completeness check, never optimized), or `fund` (a seed
 that maps a market regime to `get_fund_scan` arguments for `discover funds`; it lives only in
 `assets/seed-strategies/*-fund.yml` and is not generated or validated here).
 
@@ -39,7 +39,10 @@ to it.
 If the article describes a screening philosophy rather than an entry/exit system ("high-ROCE
 compounders"), emit an **investment** spec: `universe`, `screening.fundamental`, `ranking`
 (`metric`, `top_n`), `regime_required`, `purpose: investment`
-(example: `assets/seed-strategies/quality-momentum-invest.yml`), and skip the trading steps.
+(example: `assets/seed-strategies/quality-momentum-invest.yml`), and skip the trading steps. A
+discovery idea with a price or earnings trigger ("a gap-up on volume", "RS turning up", "a record
+quarter") is still an investment spec: express it with the optional `screening.technical` (`compute_filters` true together on one bar within `within_sessions`), `screening.relative_strength.classes` and `screening.earnings_breakout`
+(example: `assets/seed-strategies/soic-inflection-invest.yml`).
 
 The seed library in `assets/seed-strategies/` holds drafts to copy into
 `artifacts/state/strategies/`; they still have to pass validate (`assets/seed-strategies/README.md`
@@ -78,7 +81,8 @@ Validate tests rules, not picks: "does this setup have an edge?", never "will th
 
 **Investment spec**, a completeness check: `universe.source` resolves through `get_universe`; the
 provider is `tickertape` and a dry `run_fundamental_screen` on the query succeeds or names the
-unsupported field; `ranking.metric` is one of `return_12m | return_6m | rs_vs_nifty`. All pass →
+unsupported field; `ranking.metric` is one of `return_12m | return_6m | rs_vs_nifty`; any gates are
+well-formed (`run_stock_scan` refuses a malformed one). All pass →
 `status: active` with `lifecycle.validated_at`; otherwise it stays draft with the gap named.
 Active means the screen runs, not that it picks good investments.
 

@@ -165,8 +165,11 @@ def run_strategy_screen(spec: str, symbols: list | str | None = None, years: int
     description="Investment stock discovery scan: run the spec's business-quality query "
                 "through the Tickertape screener, intersect the survivors with the spec's "
                 "named universe, rank by ranking.metric (return_12m | return_6m | "
-                "rs_vs_nifty) and cap to the top N. NO entry/stop/target/size and no "
-                "backtest — this picks what to deep-dive, not when to enter. `spec` is the "
+                "rs_vs_nifty), pass the ranked names best-first through the spec's optional "
+                "gates (screening.relative_strength.classes, screening.technical "
+                "compute_filters within_sessions, screening.earnings_breakout) and cap to "
+                "the top N. A name a gate cannot evaluate is dropped with a gap. NO "
+                "entry/stop/target/size and no backtest — this picks what to deep-dive, not when to enter. `spec` is the "
                 "path to an investment strategy YAML; the ranked shortlist is written to "
                 "file and the response carries the summary."
 )

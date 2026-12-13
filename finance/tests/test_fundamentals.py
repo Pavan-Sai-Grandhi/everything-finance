@@ -523,6 +523,9 @@ def test_T5_screen_envelope():
     check("T5 candidates are NSE symbols", env["data"]["candidates"] == ["TCS", "INFY"],
           env["data"])
     check("T5 duplicate rows are collapsed", env["data"]["count"] == 2)
+    check("T5 each candidate carries the row's own sid",
+          set(env["data"]["sids"]) <= {"TCS", "INFY"} and all(env["data"]["sids"].values()),
+          env["data"].get("sids"))
     check("T5 the query is echoed back", env["data"]["query"].startswith("Market Cap"))
     check("T5 ok:true when candidates found", env["ok"] is True)
 

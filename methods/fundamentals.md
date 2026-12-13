@@ -2,7 +2,7 @@
 
 **Consumers:** financial-analysis, valuation-analysis (the published-row vocabulary),
 deep-analysis (the quick pass), portfolio-review (the drift check). **Sources, in priority
-order:** `varsity-fa`, `moneypurse`, `plugin`.
+order:** `varsity-fa`, `moneypurse`, `soic-new`, `plugin`.
 
 The scorecard is **seven checks**, each PASS / FLAG / FAIL with the number that decided it.
 `checklist_score` is the count of PASS out of the checks that apply. A check you cannot source is
@@ -131,6 +131,39 @@ Report `clean_eps` and `eps_adjustments` whatever the verdict; `none` is a findi
   impairment risk sitting there.
 - **Payout.** A high `Payout Ratio %` beside a high-growth claim is a contradiction one side must
   answer.
+
+## Inflection: what is new
+
+Long multi-year runs usually start with something the business did not have before
+[soic-new:a3i1aT6pzHc@00:37]. Ask five questions, and answer each from a source or record a gap
+[soic-new:a3i1aT6pzHc@11:27]:
+
+| What is new | Where it is sourced |
+|---|---|
+| **Earnings power**: a level of profit the company has never printed [soic-new:a3i1aT6pzHc@01:35] | `get_earnings_breakout` |
+| **Capacity or product**: a plant, a line or a product that changes the trajectory [soic-new:a3i1aT6pzHc@01:59] | the concall and annual report's capex and commissioning dates |
+| **Management, a partner or a JV** [soic-new:a3i1aT6pzHc@02:13] | `get_filings`; the people themselves are `methods/management.md` |
+| **Institutional owners**: mutual funds building a stake [soic-new:a3i1aT6pzHc@13:08] | the `Mutual Funds` row of `shareholding`, read as a trend across its six quarters |
+| **Market trend**: the industry itself turning | the sector file's growth story (`methods/sectors/framework.md`) |
+
+- **The earnings breakout is computed, never read off the table** [plugin]. `get_earnings_breakout`
+  says `yes` when the latest quarter's `Net Income` is positive and above every earlier published
+  quarter. A profit high that revenue does not confirm is margin or other income, and check 7
+  decides which. `unknown` is a gap, not a no.
+- **State the runway in quarters.** The thesis names how many quarters the new thing can carry
+  earnings (4, 8, 12, 16 or 20), from the capacity, the order book and guidance; that horizon, not
+  the chart, is what the holding period rests on [soic-new:a3i1aT6pzHc@26:59]. Discount guidance by
+  management's record of delivering it (`methods/management.md`, check 4)
+  [soic-new:a3i1aT6pzHc@15:13].
+- **Inflection is a reason to look, not to buy** [plugin]. It does not change a check's verdict. A
+  failed earnings-quality check or integrity gate ends the read before inflection is considered
+  [soic-new:a3i1aT6pzHc@10:17].
+- **Finding candidates**: `discover stocks --invest --strategy soic-inflection-invest` scans for
+  the earnings breakout, relative strength turning up and a gap-up on volume
+  [soic-new:a3i1aT6pzHc@07:37] [soic-new:a3i1aT6pzHc@08:48] [soic-new:a3i1aT6pzHc@19:19]. The scan
+  filters; this read decides [soic-new:a3i1aT6pzHc@27:22].
+- Which funds hold the stock, at what weight in their own portfolio, is not served by any tool:
+  record it as a gap rather than reconstruct it.
 
 ## Reading the published rows
 

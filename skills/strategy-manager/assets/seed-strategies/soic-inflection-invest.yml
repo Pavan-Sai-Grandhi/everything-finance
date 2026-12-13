@@ -1,0 +1,55 @@
+# Investment discovery spec — feeds `discover stocks --invest`.
+# CYCLE: any tape with breadth — businesses at an inflection: a profit level never printed before,
+# relative strength just turning up, and the tape showing buyers arrive. The scan only says
+# "something may be new here"; the inflection read in `methods/fundamentals.md` decides what it is
+# and how many quarters it can last.
+
+name: soic-inflection-invest
+version: 1
+created: 2026-12-13
+purpose: investment
+archetype: inflection
+goal: "Companies printing a new earnings level while relative strength turns up — a shortlist to read for what is new"
+source_references:
+  - "SOIC, 'This Stock Went Nowhere for 3 Years. Now I'm Interested' (a3i1aT6pzHc): the earnings-breakout scan [07:37], the gap-up-on-volume scan [08:48], RS turning up and early volume [19:19] [21:08]; market cap above ₹5,000 Cr in the announcements prompt [03:44]."
+
+status: draft  # Research template; no activation or performance evidence supplied.
+lifecycle:
+  generated_at: 2026-12-13
+  validated_at: null
+  activated_at: null
+
+regime_required:
+  market_trend: up
+  vix_max: 24
+
+universe:
+  source: nifty500
+
+screening:
+  # A broad growth-and-solvency floor: the gates below do the selecting. Tickertape carries only
+  # point-in-time > / < clauses, so "accelerating" is the earnings-breakout gate's job.
+  fundamental:
+    provider: tickertape
+    query: >
+      Market Cap > 5000 AND 1Y Historical EPS Growth > 15
+      AND 1Y Historical Revenue Growth > 10 AND Debt to Equity < 1
+    # The gates select, so the pool must hold every match: a cap below the match count keeps
+    # only the largest companies and the gates never see the rest.
+    max_survivors: 300
+  # RS vs Nifty turning: Improving (1M up, 3M still down) is the early turn; Leading is the
+  # follow-through. SOIC's "RS crossing 70" is a percentile rank this plugin does not compute.
+  relative_strength:
+    classes: [Improving, Leading]
+  # Buyers arriving: a gap-up on at least twice the 10-day volume within the last two weeks.
+  technical:
+    compute_filters:
+      - "gap_up"
+      - "Volume > 2 * vol10"
+    within_sessions: 10
+  # The latest quarter's profit above every earlier published quarter (`get_earnings_breakout`).
+  earnings_breakout: true
+
+ranking:
+  metric: rs_vs_nifty
+  top_n: 5

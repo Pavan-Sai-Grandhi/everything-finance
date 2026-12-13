@@ -1,7 +1,7 @@
 # Management: integrity and skill
 
 **Consumers:** management-analysis. **Sources, in priority order:** `law` (Companies Act s.197
-and Schedule V), `moneypurse`, `plugin`.
+and Schedule V), `moneypurse`, `soic-new`, `plugin`.
 
 The framework is Money Purse's management-analysis series, which builds on Vijay Malik's integrity
 checklists and Philip Fisher's dictum that about 90% of company analysis belongs on management,
@@ -34,10 +34,10 @@ Integrity is screened **before** skill. A *skilled but dishonest* management is 
    - Frequent **business-TV appearances announcing sector entries** (pharma boom → "we're entering pharma"; later an insurance boom → "we're entering insurance") with **no follow-through** = share-price manipulation, not strategy.
    - **Page-3 / party-circuit** prominence over business focus (the source quotes Nilesh Shah: he reads page 3 to find companies *to sell* — promoters who party more than they work tend to destroy businesses).
    - **Annual-report management commentary over multiple years that only discusses current fads** with no durable long-term plan.
-   - **Were past plans executed?** This is the sub-check that separates a strategy from a headline, and you judge it yourself from the **multi-year MD&A** — `get_documents(symbol, annual_reports=3)` returns each report's text. Take the forward commitments management made in the earliest report you hold (a capacity, a market entry, a margin, a debt-reduction target, a launch date), then look for what the later reports say happened. **What counts as evidence:** a *specific, dated* prior commitment set against a *specific* later outcome, both quoted from the reports — "FY23 MD&A promised the Gujarat line by FY25; FY25 MD&A does not mention it and capex fell". A vague aspiration ("we will pursue growth") is not a commitment and cannot be scored either way; say so rather than manufacture a miss. A pattern of announced-then-abandoned plans is a FLAG, and with the TV-announcement pattern above it becomes share-price management, not strategy. Silence about a plan that quietly disappeared is itself evidence — of the ego problem in check 6.
+   - **Were past plans executed?** This is the sub-check that separates a strategy from a headline, and you judge it yourself from the **multi-year MD&A** — `get_documents(symbol, annual_reports=3)` returns each report's text. Take the forward commitments management made in the earliest report you hold (a capacity, a market entry, a margin, a debt-reduction target, a launch date), then look for what the later reports say happened. **What counts as evidence:** a *specific, dated* prior commitment set against a *specific* later outcome, both quoted from the reports — "FY23 MD&A promised the Gujarat line by FY25; FY25 MD&A does not mention it and capex fell". A vague aspiration ("we will pursue growth") is not a commitment and cannot be scored either way; say so rather than manufacture a miss. A pattern of announced-then-abandoned plans is a FLAG, and with the TV-announcement pattern above it becomes share-price management, not strategy. Silence about a plan that quietly disappeared is itself evidence — of the ego problem in check 6. The same record discounts any new guidance an inflection thesis leans on [soic-new:a3i1aT6pzHc@15:13].
 
 5. **CFO & auditor churn / fees.** The CFO and auditors know the *real* financial state.
-   - **Resignations within 1–2 years**, repeatedly → red flag.
+   - **Resignations within 1–2 years**, repeatedly → red flag; five statutory auditors in six years is reason enough to drop a stock unread [soic-new:a3i1aT6pzHc@10:26].
    - **Top-management churn** reads the same way: a new CEO or CFO needs about 1.5–2 years to learn the business, so leaders who leave every 2–3 years are a serious risk [moneypurse:5V5QugxC7cs@17:26].
    - **Auditor fee jumping abnormally** (e.g. ₹10 L → ₹50 L year-on-year) or **out of line with peers by size** (a ₹100 Cr-mcap firm paying the same audit fee as a ₹1 L Cr-mcap firm) → possible manipulation. Fee rising roughly with inflation is fine. `run_governance_checks(fees, revenues, profits)` reads the fee against the business it audits and calls out a fee rising into a profit collapse. *Source: AR "payment to auditors" note (`outline.auditor_remuneration`), tracked over 5–10 years and benchmarked to peers.*
 

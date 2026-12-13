@@ -7,6 +7,12 @@ top N. **No entry / stop / target / size, no RRR, no signal, no backtest** — t
 *what to deep-dive*, not *when to enter*. The per-item LLM pass (`deep-analysis quick`)
 applies the elimination criteria to the survivors.
 
+Three optional gates narrow the ranked pool, cheapest first, before the top-N cut:
+`screening.technical` (the trade path's compute-filter grammar, true together on one bar within
+the last `within_sessions` bars), `screening.relative_strength.classes` (the RS class vs Nifty)
+and `screening.earnings_breakout` (`compute/inflection.py`). A gate a name cannot be evaluated on
+drops the name with a gap; it never passes by default.
+
 The universe/shortlist is written to file; the response carries the spine envelope.
 
 Reached through: run_stock_scan.
@@ -20,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 from finance import paths, spine
+from finance.compute import inflection
 from finance.compute import relative_strength as rs
 from finance.spine import envelope as _envelope
 
@@ -27,6 +34,64 @@ from finance.spine import envelope as _envelope
 KNOWN_METRICS = ("return_12m", "return_6m", "rs_vs_nifty")
 _LOOKBACK = {"return_12m": 252, "return_6m": 126}
 NIFTY = "^NSEI"
+RS_CLASSES = ("Leading", "Improving", "Weakening", "Lagging")
+MAX_WITHIN = 63
+
+
+def _gates(spec):
+    """The optional gates, validated: `({technical, classes, breakout}, gaps)`."""
+    from finance.compute import strategy
+    scr = (spec.get("screening") or {}) if isinstance(spec, dict) else {}
+    gates, gaps = {"technical": None, "classes": None, "breakout": False}, []
+    tech = scr.get("technical")
+    if tech is not None:
+        if not isinstance(tech, dict):
+            gaps.append("screening.technical must be a mapping")
+        else:
+            try:
+                filters = strategy._conditions(tech.get("compute_filters"),
+                                               "screening.technical.compute_filters", required=True)
+            except ValueError as exc:
+                filters = None
+                gaps.append(str(exc))
+            within = tech.get("within_sessions", 1)
+            if type(within) is not int or not 1 <= within <= MAX_WITHIN:
+                gaps.append(f"screening.technical.within_sessions must be an integer 1-{MAX_WITHIN}")
+            elif filters:
+                gates["technical"] = {"compute_filters": filters, "within_sessions": within}
+    rsb = scr.get("relative_strength")
+    if rsb is not None:
+        classes = rsb.get("classes") if isinstance(rsb, dict) else None
+        if (not isinstance(classes, list) or not classes
+                or any(c not in RS_CLASSES for c in classes)):
+            gaps.append(f"screening.relative_strength.classes must list some of {RS_CLASSES}")
+        else:
+            gates["classes"] = list(classes)
+    eb = scr.get("earnings_breakout", False)
+    if type(eb) is not bool:
+        gaps.append("screening.earnings_breakout must be true or false")
+    else:
+        gates["breakout"] = eb
+    return gates, gaps
+
+
+def _technical_hit(df, gate):
+    """The latest date within the window on which every filter held together, or None."""
+    from finance.compute import strategy, ta
+    df = ta.materialize(ta.add_indicators(df),
+                        strategy.referenced_features({"screening": {"technical": gate}}))
+    mask = None
+    for f in gate["compute_filters"]:
+        series = strategy.eval_series(f, df)
+        mask = series if mask is None else mask & series
+    window = mask.iloc[-gate["within_sessions"]:]
+    hits = window[window]
+    return str(hits.index[-1].date()) if len(hits) else None
+
+
+def _ohlcv(symbol, fresh=False):
+    from finance.sources import prices
+    return prices.history_df(symbol, "2y", adjusted=True, fresh=fresh)
 
 
 def completeness(spec):
@@ -64,6 +129,10 @@ def completeness(spec):
     if not checks["purpose_investment"]:
         gaps.append("purpose is not 'investment'")
 
+    gate_gaps = _gates(spec)[1]
+    checks["gates_valid"] = not gate_gaps
+    gaps += gate_gaps
+
     return {"ok": not gaps, "checks": checks, "gaps": gaps}
 
 
@@ -91,7 +160,7 @@ def _context_row(closes, benchmark, dates=None, benchmark_dates=None):
 
 
 def scan(spec, top=None, fresh=False, market_context=None,
-         screen_fn=None, closes_fn=None, workers=8):
+         screen_fn=None, closes_fn=None, workers=8, ohlcv_fn=None, breakout_fn=None):
     """universe ∩ fundamental quality gate → rank by ranking.metric → top N.
 
     The quality gate uses Tickertape's approved query fields. Unsupported
@@ -105,6 +174,9 @@ def scan(spec, top=None, fresh=False, market_context=None,
                        market_context, validation["gaps"])
     screen_fn = screen_fn or (lambda q, limit: fundamentals.screen(q, limit=limit, fresh=fresh))
     closes_fn = closes_fn or _spine_closes
+    ohlcv_fn = ohlcv_fn or (lambda sym: _ohlcv(sym, fresh))
+    breakout_fn = breakout_fn or (lambda sym, sid=None: inflection.read(sym, fresh=fresh, sid=sid))
+    gates = _gates(spec)[0]
 
     scr = (spec.get("screening") or {}).get("fundamental") or {}
     query = str(scr.get("query") or "").strip()
@@ -132,6 +204,7 @@ def scan(spec, top=None, fresh=False, market_context=None,
         return _result(spec, [], {"screened": 0, "in_universe": 0, "ranked": 0}, source,
                        metric, market_context, ["fundamental screen returned malformed candidates"])
     screened = list(dict.fromkeys(screened))
+    sids = data.get("sids") if isinstance(data.get("sids"), dict) else {}
     gaps += list(env.get("gaps") or [])
 
     pool = screened
@@ -157,7 +230,8 @@ def scan(spec, top=None, fresh=False, market_context=None,
 
     def load(symbol):
         return rs.load_history(closes_fn, symbol, fresh)
-    bench = load(NIFTY) if metric == "rs_vs_nifty" else {"closes": [], "dates": [], "gaps": []}
+    need_bench = metric == "rs_vs_nifty" or gates["classes"]
+    bench = load(NIFTY) if need_bench else {"closes": [], "dates": [], "gaps": []}
     gaps.extend(f"{NIFTY}: {gap}" for gap in bench["gaps"])
     with ThreadPoolExecutor(max_workers=workers) as pool_ex:
         histories = list(pool_ex.map(load, pool))
@@ -170,7 +244,7 @@ def scan(spec, top=None, fresh=False, market_context=None,
         if dates and dates[-1] != latest_day:
             gaps.append(f"{sym}: last candle {dates[-1]} differs from scan date {latest_day}; not ranked")
             continue
-        if metric == "rs_vs_nifty" and dates and dates[-64:] != bench["dates"][-64:]:
+        if need_bench and dates and dates[-64:] != bench["dates"][-64:]:
             gaps.append(f"{sym}: stock and benchmark sessions do not align; not ranked")
             continue
         lookback = _LOOKBACK.get(metric)
@@ -186,13 +260,61 @@ def scan(spec, top=None, fresh=False, market_context=None,
                        **_context_row(closes, bench["closes"], dates, bench["dates"])})
     ranked.sort(key=lambda r: r["metric_value"], reverse=True)
 
-    shortlist = [{"rank": i + 1, **r} for i, r in enumerate(ranked[:n])]
+    passed = _apply_gates(ranked, gates, n, ohlcv_fn, breakout_fn, gaps, sids)
+    shortlist = [{"rank": i + 1, **r} for i, r in enumerate(passed)]
     return _result(spec, shortlist,
                    {"screened": len(screened), "in_universe": len(pool),
-                    "ranked": len(ranked)}, source, metric, market_context, gaps)
+                    "ranked": len(ranked), "gated": len(passed)},
+                   source, metric, market_context, gaps, gates)
 
 
-def _result(spec, shortlist, universe_counts, source, metric, market_context, gaps):
+def _apply_gates(ranked, gates, n, ohlcv_fn, breakout_fn, gaps, sids=None):
+    """Walk the ranked pool best-first, cheapest gate first, until `n` names pass. The
+    fetch-per-name gates run only on names that reach them, so the cost stays near `n`."""
+    passed = []
+    for row in ranked:
+        if len(passed) >= n:
+            break
+        sym = row["symbol"]
+        if gates["classes"]:
+            rel = row.get("rs_vs_nifty") or {}
+            cls = rs.classify(rel.get("1m"), rel.get("3m"))
+            if cls == "unclassified":
+                gaps.append(f"{sym}: RS class not computable; dropped by the RS gate")
+                continue
+            if cls not in gates["classes"]:
+                continue
+            row = {**row, "rs_class": cls}
+        if gates["technical"]:
+            try:
+                df, src_gaps = ohlcv_fn(sym)
+                gaps.extend(f"{sym}: {g}" for g in src_gaps or [])
+                if df is None or len(df) == 0:
+                    raise ValueError("no price history")
+                hit = _technical_hit(df, gates["technical"])
+            except Exception as exc:
+                gaps.append(f"{sym}: technical gate not evaluable ({exc}); dropped")
+                continue
+            if hit is None:
+                continue
+            row = {**row, "technical_hit_on": hit}
+        if gates["breakout"]:
+            env = breakout_fn(sym, (sids or {}).get(sym)) or {}
+            earnings = ((env.get("data") or {}).get("earnings") or {})
+            status = earnings.get("status", "unknown")
+            if status == "unknown":
+                why = earnings.get("reason") or "; ".join(env.get("gaps") or []) or "no reason given"
+                gaps.append(f"{sym}: earnings breakout unknown ({why}); dropped by the breakout gate")
+                continue
+            if status != "yes":
+                continue
+            row = {**row, "earnings_breakout": earnings,
+                   "revenue_confirms": ((env.get("data") or {}).get("revenue") or {}).get("status")}
+        passed.append(row)
+    return passed
+
+
+def _result(spec, shortlist, universe_counts, source, metric, market_context, gaps, gates=None):
     scr = (spec.get("screening") or {}).get("fundamental") or {}
     price_dates = {row.get("price_as_of") for row in shortlist}
     return {
@@ -204,7 +326,10 @@ def _result(spec, shortlist, universe_counts, source, metric, market_context, ga
         "universe": {"source": source, **universe_counts, "shortlisted": len(shortlist)},
         "gates": {"provider": scr.get("provider") or "tickertape",
                   "query": scr.get("query"), "screen_url": scr.get("screen_url"),
-                  "max_survivors": scr.get("max_survivors")},
+                  "max_survivors": scr.get("max_survivors"),
+                  "technical": (gates or {}).get("technical"),
+                  "rs_classes": (gates or {}).get("classes"),
+                  "earnings_breakout": bool((gates or {}).get("breakout"))},
         "market_context": market_context,
         "shortlist": shortlist,
         "gaps": gaps,

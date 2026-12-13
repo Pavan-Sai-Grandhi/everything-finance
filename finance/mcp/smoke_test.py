@@ -74,6 +74,7 @@ CASES = {
         ("run_governance_checks", {"total_remuneration": 30.0, "net_profit": 1000.0,
                                    "fees": [2.0, 2.6], "revenues": [100.0, 102.0]},
          ["remuneration", "auditor_fee"]),
+        ("get_earnings_breakout", {"symbol": "RELIANCE"}, ["earnings", "revenue"]),
     ],
     "funds": [
         ("resolve_fund", {"name": "Bandhan Small Cap"}, ["scheme_code"]),

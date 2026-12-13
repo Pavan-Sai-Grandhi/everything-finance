@@ -20,7 +20,8 @@ it does not recommend or size a position.
 
 1. **Inputs**: the ticker, the company name where known, and, from an orchestrator, document
    paths with their outlines and an output path.
-2. **Figures**: `get_company_fundamentals(SYMBOL)`, once (it is day-cached).
+2. **Figures**: `get_company_fundamentals(SYMBOL)`, once (it is day-cached), and
+   `get_earnings_breakout(SYMBOL)`.
 3. **Documents**: `get_documents(SYMBOL)` unless paths were handed to you. Read the line ranges
    the `outline` gives for `tax_note` (required: nothing on the feed carries the effective rate),
    `segment` and `mdna` (the overview), and `contingent_liabilities`, `emphasis_of_matter` and
@@ -28,7 +29,8 @@ it does not recommend or size a position.
    if that fails, or the document did not download, the affected checks carry a gap.
 4. **Score the seven checks**, each with the number that decided it (NOT-APPLICABLE for checks 3
    and 4 on a bank, NBFC or insurer), and set `checklist_score`.
-5. **Write the Company Overview** from the segment note and MD&A.
+5. **Write the Company Overview** from the segment note and MD&A, and the **Inflection** read
+   (the method's five questions, the breakout and the runway in quarters).
 6. **Pull out the flags**, red and green, each tied to a figure or a cited page, and call the
    verdict.
 
@@ -53,6 +55,7 @@ axis: growth_durability
 **Checklist scorecard**: ROE/ROCE (3y trend) | margins | D/E + interest cover | CFO vs EBITDA less tax and other income | promoter holding & pledge | revenue CAGR | earnings quality — each PASS/FLAG/FAIL + the number
 **Annual report findings**: 3–5 specifics with page or section cites
 **Concall takeaways**: guidance and 2–3 management statements with the quarter
+**Inflection**: what is new, each with its source or a gap; the earnings breakout (status, latest vs prior high and its quarter, whether revenue confirms); the runway in quarters and what it rests on
 **Earnings quality**: reported vs clean EPS, what was stripped and its source, the adjustment as a % of reported PAT
 **Multiples (context, not a call)**: the current P/E and market cap as sourced facts, and P/B derived (labelled) as Current Price ÷ Book Value. Where `eps_adjustments` is not `none`, the P/E on both bases, labelled
 **Red flags** / **Green flags**: bulleted, evidence-tied
