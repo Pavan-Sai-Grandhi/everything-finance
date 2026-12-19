@@ -13,7 +13,7 @@ import re
 import math
 from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
 
-from finance.compute import ta
+from finance.compute import spec_inputs, ta
 
 pd = ta.pd
 
@@ -126,10 +126,8 @@ def passes_technical(df, filters):
     return (len(reasons) == 0), reasons
 
 
-def referenced_features(spec):
-    """The features a spec mentions in its technical/entry expressions — registered
-    patterns/signals or parameterized indicator tokens (ema100, rsi9, hh50, ...) —
-    so the engine materializes exactly those columns and nothing more."""
+def expressions(spec):
+    """Every machine expression a spec holds: screening, entry and exit."""
     tech = _block(_block(spec, "screening"), "technical")
     entry = _block(spec, "entry")
     exitb = _block(spec, "exit")
@@ -137,9 +135,17 @@ def referenced_features(spec):
     exprs += _conditions(entry.get("signal"), "entry.signal")
     exprs += _conditions(entry.get("confirm_indicators"), "confirm_indicators")
     exprs += _conditions(exitb.get("exit_signal"), "exit_signal")
+    return exprs
+
+
+def referenced_features(spec):
+    """The features a spec mentions on the symbol's own bars — registered
+    patterns/signals or parameterized indicator tokens (ema100, rsi9, hh50, ...) —
+    so the engine materializes exactly those columns and nothing more. A dotted
+    `alias.token` belongs to a spec input (`spec_inputs.py`), not the symbol."""
     names = set()
-    for expr in exprs:
-        for tok in re.findall(r"[A-Za-z_]\w*", str(expr)):
+    for expr in expressions(spec):
+        for tok in re.findall(r"(?<![\w.])[A-Za-z_]\w*(?![\w.])", str(expr)):
             if ta.is_feature(tok):
                 names.add(tok)
     return names
@@ -292,6 +298,7 @@ def validate_spec(spec, capital, risk_pct=None):
     """
     entry_filters(spec)
     referenced_features(spec)
+    spec_inputs.validate(spec, expressions(spec))
     capital, risk_pct = risk_parameters(spec, capital, risk_pct)
     validate_exit(spec.get("exit"))
     return capital, risk_pct
@@ -345,11 +352,16 @@ def build_signal(df, spec, capital, entry_override=None):
     }
 
 
-def prepare_backtest_frame(df, spec):
-    """Indicator + feature columns + a numeric `entry_signal` (1.0/0.0) column,
+def enrich(df, spec, extra=None):
+    """Indicators, the spec's features, and the `spec_inputs` columns for this symbol."""
+    enriched = ta.materialize(ta.add_indicators(df), referenced_features(spec))
+    return enriched if extra is None else enriched.join(extra)
+
+
+def prepare_backtest_frame(df, spec, extra=None):
+    """Indicator + feature + input columns + a numeric `entry_signal` (1.0/0.0) column,
     ready for Backtesting.py — so the backtest never re-derives the entry."""
-    enriched = ta.add_indicators(df)
-    enriched = ta.materialize(enriched, referenced_features(spec))
+    enriched = enrich(df, spec, extra)
     enriched["entry_signal"] = entry_signal_series(enriched, spec).astype(float)
     enriched["exit_signal"] = exit_signal_series(enriched, spec).astype(float)
     return enriched

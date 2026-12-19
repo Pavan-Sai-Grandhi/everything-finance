@@ -91,6 +91,14 @@ ranking:                              # used by basket/ranked methods (else null
   top_n: 12
   equal_weight: true
 
+# Optional dated inputs beyond the symbol's own bars (finance/compute/spec_inputs.py). Any
+# expression reads them as <alias>.<column>, where <column> is Open/High/Low/Close/Volume or any
+# ta token computed on that input's own history. Joined as-of: a bar on day t sees the input's
+# latest bar on or before t, never after, and nothing older than 7 days.
+inputs:
+  series:                             # alias -> yfinance symbol (an index, a sector index, a stock)
+    mkt: "^CRSLDX"                    # Nifty 500; e.g. entry.signal "mkt.Close > mkt.sma200"
+
 entry:
   trigger: "close > prior_20d_high AND volume > 1.5 * vol10"   # human-readable description
   # MACHINE-READABLE trigger — the list of filter expressions finance/compute/strategy.py evaluates
@@ -98,7 +106,9 @@ entry:
   # Same SAFE mini-language as compute_filters: "<col>", "A > B", "A between X and Y",
   # "k * col", "A or B"; the list is ANDed. Columns can be any finance/compute/ta.py feature:
   #   - parameterized indicators <kind><N>[_rising]: ema21, sma100, rsi9, atr20, adx14,
-  #     hh50, ll20, vol30, nr5, ema21_rising  (any period — no plugin change needed)
+  #     hh50, ll20, vol30, nr5, ema21_rising, roc126 (% return), retvol252 (return over
+  #     annualised 1-year volatility)  (any period — no plugin change needed)
+  #   - an input column, <alias>.<column>: mkt.Close, mkt.sma200 (see inputs above)
   #   - registered patterns/signals: inside_bar, outside_bar, bullish_engulfing, hammer, doji,
   #     coil_breakout, golden_cross, macd_bullish_cross, rsi_oversold, bb_squeeze,
   #     volume_surge, gap_up, new_high_20, new_high_52w, ...  (see finance/compute/ta.py FEATURES)

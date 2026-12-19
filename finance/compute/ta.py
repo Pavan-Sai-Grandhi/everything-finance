@@ -167,6 +167,18 @@ def rolling_low(series, span, exclude_current=True):
     return low.shift(1) if exclude_current else low
 
 
+def roc(close, n):
+    """Percent return over the last `n` sessions."""
+    return 100.0 * (close / close.shift(n) - 1.0)
+
+
+def return_over_vol(close, n, vol_span=252):
+    """`n`-session return divided by the annualised volatility of daily log returns over
+    `vol_span` sessions: the ratio the NSE momentum indices rank on."""
+    vol = np.log(close).diff().rolling(vol_span).std() * np.sqrt(252)
+    return (close / close.shift(n) - 1.0) / vol.where(vol > 0)
+
+
 def vol_avg(volume, span=10):
     """Average volume over `span` bars — the confirmation baseline."""
     return volume.rolling(span).mean()
@@ -444,6 +456,8 @@ _PARAM_BUILDERS = {
     "ll":  lambda df, n: rolling_low(df["Low"], n),
     "vol": lambda df, n: vol_avg(df["Volume"], n),
     "nr":  lambda df, n: nr(df, n),
+    "roc": lambda df, n: roc(df["Close"], n),
+    "retvol": lambda df, n: return_over_vol(df["Close"], n),
 }
 _PARAM_RE = re.compile(r"^(%s)(\d+)(_rising)?$" % "|".join(_PARAM_BUILDERS))
 

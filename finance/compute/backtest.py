@@ -20,7 +20,7 @@ from datetime import date
 
 from finance import paths
 from finance import spine
-from finance.compute import strategy
+from finance.compute import spec_inputs, strategy
 from finance.compute import ta
 from finance.deps import load_yaml
 from finance.sources import prices, universe
@@ -47,10 +47,12 @@ def load_ohlcv(symbol, years):
     return prices.history_df(symbol, period=f"{years}y", adjusted=True)
 
 
-def run_symbol(df, spec, symbol, capital, risk_pct):
-    """Return trades and the engine's dated, marked-to-market account equity."""
+def run_symbol(df, spec, symbol, capital, risk_pct, extra=None):
+    """Return trades and the engine's dated, marked-to-market account equity.
+
+    `extra` is this symbol's `spec_inputs` columns, on its sessions."""
     from backtesting import Backtest
-    frame = strategy.prepare_backtest_frame(df, spec)
+    frame = strategy.prepare_backtest_frame(df, spec, extra)
     strat = strategy.build_bt_strategy(spec, capital, risk_pct)
     time_stop = int((spec.get("exit", {}) or {}).get("time_stop_sessions", 20) or 20)
     bt = Backtest(frame, strat, cash=capital, commission=COMMISSION_PER_SIDE,
@@ -214,20 +216,25 @@ def run(spec, symbols, years=5, capital=500000, risk_pct=None, out=None):
     except (OSError, ValueError, TypeError) as exc:
         return spine.envelope(False, "finance.compute.backtest", {}, gaps + [f"cannot prepare backtest paths: {exc}"])
 
-    all_trades, bh, equity_curves = [], {}, {}
-    open_trades = 0
+    frames = {}
     for sym in symbols:
         try:
             df, price_gaps = load_ohlcv(sym, years)
             gaps.extend(f"{sym}: {gap}" for gap in price_gaps)
             if df is None or len(df) == 0:
                 raise ValueError("no usable price history")
+            frames[sym] = df
         except Exception as exc:  # noqa: BLE001 — a data gap skips the symbol, never the run
             gaps.append(f"{sym}: {exc}")
-            continue
+    extras, input_gaps = spec_inputs.build(frames, doc, strategy.expressions(doc), years)
+    gaps.extend(input_gaps)
+
+    all_trades, bh, equity_curves = [], {}, {}
+    open_trades = 0
+    for sym, df in frames.items():
         try:
             benchmark = buy_and_hold(df)
-            tested = run_symbol(df, doc, sym, capital, risk_pct)
+            tested = run_symbol(df, doc, sym, capital, risk_pct, extras.get(sym))
             # Only a successful test account contributes capital or benchmark data.
             equity_stats(tested["equity"], capital)
             all_trades.extend(tested["trades"])

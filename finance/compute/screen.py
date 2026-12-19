@@ -18,7 +18,7 @@ from datetime import date
 
 from finance import paths
 from finance import spine
-from finance.compute import strategy
+from finance.compute import spec_inputs, strategy
 from finance.compute import ta
 from finance.sources import prices
 
@@ -38,11 +38,10 @@ def screen_compute(symbols, spec, years, capital, loader=None):
     try:
         capital, _ = strategy.validate_spec(spec, capital)
         filters = strategy.entry_filters(spec)
-        features = strategy.referenced_features(spec)
     except ValueError as exc:
         return {"candidates": [], "rejected": [], "data_gaps": [f"invalid strategy: {exc}"]}
 
-    candidates, rejected, gaps = [], [], []
+    candidates, rejected, gaps, raws = [], [], [], {}
     for sym in symbols:
         try:
             if loader is None:
@@ -52,7 +51,14 @@ def screen_compute(symbols, spec, years, capital, loader=None):
                 raw = loader(sym)
             if raw is None or len(raw) == 0:
                 raise ValueError("no usable price history")
-            df = ta.materialize(ta.add_indicators(raw), features)
+            raws[sym] = raw
+        except Exception as exc:
+            gaps.append(f"{sym}: {exc}")
+    extras, input_gaps = spec_inputs.build(raws, spec, strategy.expressions(spec), years)
+    gaps.extend(input_gaps)
+    for sym, raw in raws.items():
+        try:
+            df = strategy.enrich(raw, spec, extras.get(sym))
         except Exception as exc:
             gaps.append(f"{sym}: {exc}")
             continue
