@@ -200,5 +200,29 @@ def test_add_indicators():
     check("add_indicators does not mutate input", "ema20" not in df.columns)
 
 
+
+def test_stage_extension_structure():
+    rise = list(np.linspace(100, 200, 300))
+    top = [200.0] * 120
+    fall = list(np.linspace(200, 120, 200))
+    base = [120.0] * 150
+    closes = rise + top + fall + base
+    df = frame(closes)
+    st = ta.feature_series(df, "stage150")
+    check("stage is missing during warm-up", pd.isna(st.iloc[150]))
+    check("a close above a rising average is stage 2", st.iloc[299] == 2.0)
+    check("a flat average after stage 2 is stage 3", st.iloc[419] == 3.0, st.iloc[419])
+    check("a close below a falling average is stage 4", st.iloc[600] == 4.0, st.iloc[600])
+    check("a flat average after stage 4 is stage 1", st.iloc[-1] == 1.0, st.iloc[-1])
+    cut = ta.feature_series(frame(closes[:450]), "stage150")
+    check("stage uses only past bars", st.iloc[:450].equals(cut))
+    ext = ta.feature_series(df, "ext150")
+    check("ext is the percent above the EMA",
+          abs(ext.iloc[299] - 100 * (closes[299] / ta.ema(df["Close"], 150).iloc[299] - 1)) < 1e-9)
+    check("lower highs after a peak", bool(ta.feature_series(df, "lh63").iloc[600]))
+    check("no lower highs in a rise", not bool(ta.feature_series(df, "lh63").iloc[299]))
+    check("higher lows in a rise", bool(ta.feature_series(df, "hl63").iloc[299]))
+
+
 if __name__ == "__main__":
     run(globals())

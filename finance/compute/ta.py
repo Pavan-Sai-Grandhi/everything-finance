@@ -179,6 +179,45 @@ def return_over_vol(close, n, vol_span=252):
     return (close / close.shift(n) - 1.0) / vol.where(vol > 0)
 
 
+def extension(close, n):
+    """Percent distance of the close above its `n`-session EMA (negative below)."""
+    return 100.0 * (close / ema(close, n) - 1.0)
+
+
+def lower_highs(high, n):
+    """The high of the last `n` sessions is below the high of the `n` before them."""
+    recent = high.rolling(n).max()
+    return (recent < recent.shift(n)).where(recent.shift(n).notna())
+
+
+def higher_lows(low, n):
+    """The low of the last `n` sessions is above the low of the `n` before them."""
+    recent = low.rolling(n).min()
+    return (recent > recent.shift(n)).where(recent.shift(n).notna())
+
+
+STAGE_SLOPE_SESSIONS = 20
+STAGE_FLAT_PCT = 1.0
+
+
+def stage(close, n):
+    """Weinstein stage 1-4 against the `n`-session SMA (150 is the 30-week average).
+
+    2: close above a rising average; 4: close below a falling one. Otherwise the average is
+    flat or price disagrees with its slope: 3 (top) after a stage 2, 1 (base) after a stage
+    4, NaN before the first stage 2 or 4. Rising and falling mean the average moved more than
+    STAGE_FLAT_PCT over STAGE_SLOPE_SESSIONS sessions. Uses past bars only.
+    """
+    avg = sma(close, n)
+    slope = 100.0 * (avg / avg.shift(STAGE_SLOPE_SESSIONS) - 1.0)
+    decisive = pd.Series(np.nan, index=close.index)
+    decisive[(close > avg) & (slope > STAGE_FLAT_PCT)] = 2.0
+    decisive[(close < avg) & (slope < -STAGE_FLAT_PCT)] = 4.0
+    last = decisive.ffill()
+    between = last.map({2.0: 3.0, 4.0: 1.0})
+    return decisive.fillna(between).where(slope.notna())
+
+
 def vol_avg(volume, span=10):
     """Average volume over `span` bars — the confirmation baseline."""
     return volume.rolling(span).mean()
@@ -458,6 +497,10 @@ _PARAM_BUILDERS = {
     "nr":  lambda df, n: nr(df, n),
     "roc": lambda df, n: roc(df["Close"], n),
     "retvol": lambda df, n: return_over_vol(df["Close"], n),
+    "ext": lambda df, n: extension(df["Close"], n),
+    "stage": lambda df, n: stage(df["Close"], n),
+    "lh":  lambda df, n: lower_highs(df["High"], n),
+    "hl":  lambda df, n: higher_lows(df["Low"], n),
 }
 _PARAM_RE = re.compile(r"^(%s)(\d+)(_rising)?$" % "|".join(_PARAM_BUILDERS))
 
