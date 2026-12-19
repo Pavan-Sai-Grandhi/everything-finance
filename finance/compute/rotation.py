@@ -47,7 +47,8 @@ def simulate(frames, spec, extras, capital, commission):
         except Exception as exc:  # noqa: BLE001 — a symbol that cannot be read is a gap
             gaps.append(f"{sym}: cannot rank: {exc}")
     if not ranks:
-        return {"equity": pd.Series(dtype=float), "trades": [], "rebalances": 0, "open_positions": 0}, gaps
+        return {"equity": pd.Series(dtype=float), "trades": [], "rebalances": 0, "open_positions": 0,
+            "decision_dates": 0}, gaps
     ranks = pd.DataFrame(ranks)
     eligible = pd.DataFrame(eligible).reindex(ranks.index).fillna(False).astype(bool)
     opens, closes = pd.DataFrame(opens).reindex(ranks.index), pd.DataFrame(closes).reindex(ranks.index)
@@ -112,14 +113,18 @@ def simulate(frames, spec, extras, capital, commission):
             rebalances += 1
     if unfilled:
         gaps.append(f"{unfilled} target slots had no open on the fill day and stayed in cash")
-    return {"equity": pd.Series(equity, dtype=float), "trades": trades, "rebalances": rebalances,
+    # Before the first decision the book is idle warm-up; the record starts there.
+    curve = pd.Series(equity, dtype=float)
+    if decisions:
+        curve = curve[curve.index >= min(decisions)]
+    return {"equity": curve, "trades": trades, "rebalances": rebalances,
             "open_positions": len(shares), "decision_dates": len(decisions)}, gaps
 
 
 def _curve_stats(equity):
     days = (equity.index[-1] - equity.index[0]).days
     years = days / 365.25
-    total = equity.iloc[-1] / equity.iloc[0] - 1
+    total = float(equity.iloc[-1] / equity.iloc[0] - 1)
     peak = equity.cummax()
     daily = equity.pct_change().dropna()
     return {
@@ -136,13 +141,13 @@ def summarize(result, capital, benchmark=None):
     equity = result["equity"]
     if not len(equity):
         return {"rebalances": 0, "note": "no session could be ranked"}
-    book = _curve_stats(pd.concat([pd.Series([capital], index=[equity.index[0] - pd.Timedelta(days=1)]), equity]))
+    book = _curve_stats(equity)
     by_year = equity.groupby(equity.index.year).last()
     starts = by_year.shift(1).fillna(capital)
     out = {
         **book, "rebalances": result["rebalances"], "open_positions_at_end": result["open_positions"],
-        "by_year_return_pct": {str(y): round(100 * (by_year[y] / starts[y] - 1), 1) for y in by_year.index},
-        "return_basis": "one portfolio marked at each close; open positions included at their last close",
+        "by_year_return_pct": {str(y): round(float(100 * (by_year[y] / starts[y] - 1)), 1) for y in by_year.index},
+        "return_basis": "one portfolio marked at each close from the first ranked session (indicator warm-up excluded); open positions included at their last close",
     }
     trades = result["trades"]
     if trades:

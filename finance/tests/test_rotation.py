@@ -105,7 +105,9 @@ def test_equal_weight_and_costs():
     check("cost matches one side of commission on the deployed capital, give or take",
           abs(spent - 100000 * FEE) < 100000 * FEE * 0.2, spent)
     one_day = equity.index[25]
-    check("equity is marked every session", len(equity) == 80 and equity.loc[one_day] > 0)
+    check("equity is marked every session from the first decision, warm-up excluded",
+          len(equity) == 60 and equity.index[0] == flat["A"].index[20] and equity.iloc[0] == 100000
+          and equity.loc[one_day] > 0, (len(equity), equity.index[0]))
 
 
 def test_eligibility_filter():
