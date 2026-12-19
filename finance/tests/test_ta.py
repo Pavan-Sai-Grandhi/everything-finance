@@ -160,6 +160,13 @@ def test_derived_signals():
     check("rsi_overbought fires on uptrend", bool(ta.rsi_overbought(frame(up)).iloc[-1]))
     steps = list(range(0, 240, 4))
     check("new_high_20 fires on breakout", bool(ta.new_high_20(frame(steps)).iloc[-1]))
+    base = [100.0] * 252
+    breakout = frame(base + [105], highs=[101.0] * 252 + [107])
+    check("new_high_52w fires on a close above the prior 252-session high, below the day's high",
+          bool(ta.new_high_52w(breakout).iloc[-1]))
+    at_high = frame(base + [100.5], highs=[101.0] * 252 + [100.5])
+    check("new_high_52w ignores a close at the day's high but under the prior 52-week high",
+          not bool(ta.new_high_52w(at_high).iloc[-1]))
     vols = [1000] * 39 + [3000]
     check("volume_surge fires on spike", bool(ta.volume_surge(frame(up[:40], vols=vols)).iloc[-1]))
     flip_up = frame([10] * 6 + [20] * 6)

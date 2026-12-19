@@ -383,8 +383,8 @@ def new_high_20(df):
 
 
 def new_high_52w(df):
-    """Close at/above the 52-week (252-session) high, current bar included."""
-    return df["Close"] >= rolling_high(df["High"], 252, exclude_current=False)
+    """Close breaks the prior 252-session high (the 52-week breakout)."""
+    return df["Close"] > rolling_high(df["High"], 252)
 
 
 # Derived/pattern features that only SOME strategies want — computed on demand

@@ -1,0 +1,127 @@
+# SEED STRATEGY — draft, backtested entry/exit rules; the fundamental and regime gates are untested.
+# Pure momentum: buy a 20-day-high breakout on a volume surge in a confirmed uptrend, not a dip
+# and not a squeeze. The source uses the 52-week high; the 20-day high is the tested proxy.
+name: momentum-breakout-newhigh-swing
+version: 3
+created: 2026-06-14
+archetype: momentum-breakout
+goal: "Buy a 20-day-high breakout, confirmed by a 1.5x volume surge, in a name in a confirmed 50/200 uptrend"
+source_references:
+  - "HeyGoTrade — Momentum Trading Framework: https://www.heygotrade.com/en/blog/momentum-trading-framework-complete-system/"
+  - "Trend: price above the 20- and 50-day EMA with both sloping up"
+  - "Volume: at least 1.5x the 20-day average on the breakout day"
+  - "Exit: close below the 20-day EMA, or a 2x ATR trail below recent highs (the engine substitutes a fixed stop and target)"
+
+status: draft  # Passed the backtest gate; the numeric indicator study and an out-of-sample basket are still pending.
+lifecycle:
+  generated_at: 2026-06-14
+  validated_at: 2026-12-19
+  activated_at: null
+  deactivated_at: null
+  deactivated_reason: null
+
+# Momentum breakouts are the most regime-sensitive archetype: new highs get sold in a weak tape.
+regime_required:
+  market_trend: up
+  nifty_above: ema50
+  vix_max: 18
+  breadth_min_pct: 55
+  macro_notes: "breakouts need broad participation; expect PICK to reject this in a down or choppy index"
+
+universe:
+  source: nifty500
+  liquidity_min_adv_cr: 5
+
+screening:
+  fundamental:
+    provider: tickertape
+    query: >
+      Market Cap > 1000 AND ROCE > 12 AND Debt to Equity < 1
+    max_survivors: 60
+  technical:
+    provider: compute
+    market: india
+    tradingview_filters:
+      - "Simple Moving Average (200) < Price"
+      - "Exponential Moving Average (50) < Price"
+      - "Volume > Average Volume (20) * 1.5"
+    compute_filters:
+      - "above_sma200"
+      - "Close > ema50"
+      - "ema50_rising"
+      - "new_high_20"
+      - "Volume > 1.5 * vol20"
+  fallback_compute: true
+
+ranking:
+  metric: new_high_20
+  top_n: 10
+  equal_weight: true
+
+entry:
+  trigger: "buy when a name above its 200-SMA with a rising 50-EMA makes a new 20-day high on volume >= 1.5x the 20-day average"
+  signal:
+    - "above_sma200"
+    - "Close > ema50"
+    - "ema50_rising"
+    - "new_high_20"
+    - "Volume > 1.5 * vol20"
+  confirm_indicators: []
+  timeframe: daily
+
+exit:
+  stop: recent_swing_low
+  target: measured_move
+  min_rrr: 1.5
+  time_stop_sessions: 120  # ~6 months; see optimization_log
+
+sizing:
+  method: fixed_fractional
+  risk_per_trade_pct: 0.75
+  max_positions: 5
+  max_sector_pct: 25
+
+risk:
+  max_portfolio_heat_pct: 5.0
+  rebalance: none
+
+indicator_study:
+  tradingview_symbols: []
+  applied_indicators: [SMA200, EMA50, EMA20, "20-day high", "Volume vs 20d avg", ATR]
+  chart_links: []
+  numeric_confirms: ""
+
+# run_backtest 2026-12-19: 35 current NSE large caps (survivorship bias), Dec 2019 to Dec 2026,
+# 0.125% commission per side, next-open fills, each symbol its own account. Entry and exit rules
+# only: the fundamental screen and the regime gate were not applied. One trade with no valid R is
+# excluded. After a worst-case 20% STCG on every winner: +0.211R, PF 1.38. No losing year
+# 2020-2026. Many configurations were tried on this basket: confirm on midcaps before real risk.
+expectancy_assumptions:
+  win_rate: 53.2
+  avg_win_R: 1.66
+  expectancy_R: 0.388
+  profit_factor: 1.72
+  n_trades: 171
+  validated_by: "run_backtest 2026-12-19, 35 NSE large caps, 7 years"
+
+live_performance:
+  trades_closed: 0
+  win_rate: null
+  expectancy_R: null
+  profit_factor: null
+  last_updated: null
+  drift_note: null
+
+optimization_log:
+  - version: 2
+    date: 2026-06-14
+    driver: "v1 (time stop 20) gave +0.144R over 176 trades; 65% of exits were TIME and 12% reached the target"
+    change: "exit.time_stop_sessions 20 -> 40"
+    hypothesis: "letting winners run converts time-outs into target hits"
+    outcome: "+0.235R over 172 trades, PF 1.54. Expectancy rose smoothly with the hold (ts 20/25/30/40/50/60 = +0.144/+0.176/+0.174/+0.235/+0.297/+0.343R), a plateau rather than a spike"
+  - version: 3
+    date: 2026-12-19
+    driver: "momentum evidence is strongest over 3-6 month holds; a 40-session stop cut them short"
+    change: "exit.time_stop_sessions 40 -> 120"
+    hypothesis: "a longer cap converts TIME exits into TARGET exits without adding losing years"
+    outcome: "ts 40/60/120 = +0.229/+0.365/+0.388R (PF 1.49/1.74/1.72) over 171-173 trades. TIME exits 60 -> 7, TARGET 52 -> 85"
