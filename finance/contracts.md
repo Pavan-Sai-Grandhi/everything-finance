@@ -77,7 +77,17 @@ time-stop, risk sizing; stop auto-floored, target from spec). `test_screen.py`.
 `({symbol: frame}, gaps)`, the frame holding `<alias>.<column>` for every dotted token the spec's expressions
 read, on that symbol's sessions. Each join is as-of (latest input bar on or before the symbol's bar, at most
 `STALE_DAYS` old). An input that cannot load leaves NaN columns, so no condition on it holds, plus a gap.
-`validate` refuses an undeclared alias or an unknown column before any fetch. `test_spec_inputs.py`.
+`validate` refuses an undeclared alias or an unknown column before any fetch. `cross_rank` z-scores each score
+column across the symbols with a bar and every column finite that day, sums by weight and ranks.
+`test_spec_inputs.py`, `test_rotation.py`.
+
+### `finance/compute/rotation.py` — the ranked rotation book
+*Rotation spec + frames + inputs → one portfolio.* Consumer: `compute/backtest.py` when the spec has `rotation`.
+Decides at the close every `every` sessions, fills at the next open in whole shares, resets the targets to equal
+weight, sells what left the book at its first open since, charges commission per side, marks at each close.
+`summarize` gives CAGR, drawdown, volatility, calendar-year returns, closed-position stats and the benchmark's
+curve. The envelope matches `run_backtest`'s, with `config.mode: rotation` and `rotation.CAVEATS`.
+`test_rotation.py`.
 
 ### `finance/compute/` — the compute behind the composite tools
 Each module owns one interpreted answer, so each is reached through exactly one tool and
@@ -373,7 +383,8 @@ Key blocks and who reads them:
 | `regime_required` | generate | `select_strategy`, trade-tracker | conditions checked against the live **market-context** artifact at PICK time |
 | `screening.fundamental` | generate | discover Stage 1 | `provider: tickertape` + `query` (Tickertape catalogue field names, `>`/`<` only) + `max_survivors` |
 | `screening.technical` | generate | discover Stage 2 | `provider: tradingview` (+`tradingview_filters`) or `compute` (+`compute_filters` naming `ta` features) |
-| `inputs` | generate | `run_strategy_screen`, `run_backtest` (both via `compute/spec_inputs.py`) | dated inputs beyond the symbol's own bars, read in any expression as `<alias>.<column>`: `series` (alias → yfinance symbol). As-of joined, so no look-ahead |
+| `inputs` | generate | `run_strategy_screen`, `run_backtest` (both via `compute/spec_inputs.py`) | dated inputs beyond the symbol's own bars, read in any expression as `<alias>.<column>`: `series` (alias → yfinance symbol). As-of joined, so no look-ahead. `ranks` (name → weighted z-score of `ta` columns across the run's symbols), read as `<name>` (1 = best) and `<name>_pct` |
+| `rotation` | generate | `run_backtest` (via `compute/rotation.py`); the live screen refuses it | `{rank, every, top_k, benchmark?}`: one equal-weight book of the `top_k` best-ranked symbols whose optional `entry.signal` holds, rebalanced every `every` sessions. No `exit` block and no R; judged on return and drawdown against `benchmark` (an `inputs.series` alias) |
 | `entry`/`exit`/`sizing` | generate | `run_strategy_screen`, `run_backtest` (both via `compute/strategy.py`) | `entry.signal` (required machine trigger); `exit`: stop (auto-floored at max(0.5·ATR, 1% price)) / target (`measured_move`\|`min_rrr`\|`trailing`\|`signal`\|`none`) / min_rrr (at least 1.5) / time_stop / **`trail_atr`** (ATR trailing stop) / **`exit_signal`** (close-on-condition, entry grammar); %-risk |
 | `expectancy_assumptions` | **`run_backtest`** results, written back by strategy-manager | strategy-manager validate, `select_strategy` | `{win_rate, expectancy_R, profit_factor, n_trades, validated_by}`. strategy-manager applies the activation gate — `active` only on `expectancy_R > 0.2` over ≥~30 trades; `select_strategy` ranks on `expectancy_R` |
 | `live_performance` | trade-tracker → optimize | `select_strategy` | realized edge; its `expectancy_R` replaces the backtest's only when `review_strategy_performance` sets `eligible_for_selection: true` (at least 10 closes backed by executions, none excluded or unattributed) |

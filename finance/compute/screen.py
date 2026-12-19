@@ -37,6 +37,8 @@ def screen_compute(symbols, spec, years, capital, loader=None):
     which owns the cache through paths.py). Source gaps remain visible."""
     try:
         capital, _ = strategy.validate_spec(spec, capital)
+        if spec.get("rotation"):
+            raise ValueError("a rotation spec is backtest-only: a live entry needs a stop and a target")
         filters = strategy.entry_filters(spec)
     except ValueError as exc:
         return {"candidates": [], "rejected": [], "data_gaps": [f"invalid strategy: {exc}"]}

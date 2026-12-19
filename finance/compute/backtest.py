@@ -20,7 +20,7 @@ from datetime import date
 
 from finance import paths
 from finance import spine
-from finance.compute import spec_inputs, strategy
+from finance.compute import rotation, spec_inputs, strategy
 from finance.compute import ta
 from finance.deps import load_yaml
 from finance.sources import prices, universe
@@ -185,6 +185,54 @@ def summarize(trades, capital, equity_curves):
 _publish = spine.publish_evidence
 
 
+def run_rotation(doc, spec, symbols, frames, extras, years, capital, out, gaps):
+    """The rotation book over the loaded frames, in the same envelope and evidence files."""
+    cfg = strategy.rotation_config(doc, spec_inputs.config(doc))
+    result, sim_gaps = rotation.simulate(frames, doc, extras, capital, COMMISSION_PER_SIDE)
+    gaps.extend(sim_gaps)
+    benchmark = None
+    if cfg["benchmark"]:
+        ticker = spec_inputs.config(doc)["series"][cfg["benchmark"]]
+        try:
+            bench, bench_gaps = spec_inputs.default_series_loader(ticker, years)
+        except Exception as exc:  # noqa: BLE001
+            bench, bench_gaps = None, [str(exc)]
+        gaps.extend(f"benchmark {ticker}: {gap}" for gap in bench_gaps)
+        benchmark = bench["Close"] if bench is not None and len(bench) else None
+        if benchmark is None:
+            gaps.append(f"benchmark {ticker}: no history; book shown without it")
+    try:
+        performance = rotation.summarize(result, capital, benchmark)
+        json.dumps(performance, allow_nan=False)
+    except (TypeError, ValueError, OverflowError, ZeroDivisionError) as exc:
+        gaps.append(f"performance statistics unavailable: {exc}")
+        performance = {"rebalances": result["rebalances"], "note": "performance statistics unavailable"}
+    config = {"spec": doc.get("name"), "spec_path": spec, "mode": "rotation", "rotation": cfg,
+              "symbols_resolved": symbols, "symbols_tested": sorted(frames), "years": years,
+              "capital": capital, "commission_per_side": COMMISSION_PER_SIDE,
+              "engine": "finance/compute/rotation.py (one portfolio)"}
+    record = {"config": config, "summary": performance, "data_gaps": gaps, "caveats": rotation.CAVEATS}
+    trades_path = equity_path = summary_path = None
+    try:
+        if result["trades"]:
+            trades_path = _publish(f"{out}-trades", ".csv",
+                                   lambda stream: pd.DataFrame(result["trades"]).to_csv(stream, index=False))
+        if len(result["equity"]):
+            frame = result["equity"].rename("equity").rename_axis("date").reset_index()
+            equity_path = _publish(f"{out}-equity", ".csv", lambda stream: frame.to_csv(stream, index=False))
+        record.update(trades_path=trades_path, equity_path=equity_path)
+        summary_path = _publish(f"{out}-summary", ".json",
+                                lambda stream: json.dump(record, stream, indent=2, allow_nan=False))
+    except (OSError, ValueError) as exc:
+        gaps.append(f"could not persist backtest evidence: {exc}")
+    return spine.envelope(
+        result["rebalances"] > 0, "finance.compute.backtest",
+        {"config": config, "summary": performance, "caveats": rotation.CAVEATS,
+         "trades": len(result["trades"]), "summary_path": summary_path,
+         "trades_path": trades_path, "equity_path": equity_path},
+        gaps)
+
+
 def run(spec, symbols, years=5, capital=500000, risk_pct=None, out=None):
     """Backtest a spec over a universe and return the shared data-spine envelope.
 
@@ -228,6 +276,8 @@ def run(spec, symbols, years=5, capital=500000, risk_pct=None, out=None):
             gaps.append(f"{sym}: {exc}")
     extras, input_gaps = spec_inputs.build(frames, doc, strategy.expressions(doc), years)
     gaps.extend(input_gaps)
+    if doc.get("rotation"):
+        return run_rotation(doc, spec, symbols, frames, extras, years, capital, out, gaps)
 
     all_trades, bh, equity_curves = [], {}, {}
     open_trades = 0

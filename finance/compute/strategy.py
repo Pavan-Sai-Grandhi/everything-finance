@@ -152,8 +152,35 @@ def referenced_features(spec):
 
 
 def entry_filters(spec):
-    """Require an explicit executable entry; screening/prose cannot define trades."""
-    return _conditions(_block(spec, "entry").get("signal"), "entry.signal", required=True)
+    """Require an explicit executable entry; screening/prose cannot define trades. In a
+    rotation spec the entry is the rank and `entry.signal` is an optional eligibility filter."""
+    return _conditions(_block(spec, "entry").get("signal"), "entry.signal",
+                       required=not spec.get("rotation"))
+
+
+def rotation_config(spec, inputs_cfg):
+    """The validated `rotation` block: {rank, every, top_k, benchmark}, or None.
+
+    Every `every` sessions, hold the `top_k` best-ranked eligible symbols equal-weight. The
+    rank exits a position, so a rotation spec carries no exit block.
+    """
+    block = spec.get("rotation")
+    if block is None:
+        return None
+    if not isinstance(block, dict) or set(block) - {"rank", "every", "top_k", "benchmark"}:
+        raise ValueError("rotation takes rank, every, top_k and benchmark")
+    if spec.get("exit"):
+        raise ValueError("a rotation spec exits on the rank at each rebalance; remove its exit block")
+    rank = block.get("rank")
+    if rank not in inputs_cfg["ranks"]:
+        raise ValueError("rotation.rank must name an inputs.ranks entry")
+    every, top_k = block.get("every"), block.get("top_k")
+    if type(every) is not int or every <= 0 or type(top_k) is not int or top_k <= 0:
+        raise ValueError("rotation.every and rotation.top_k must be positive integers")
+    benchmark = block.get("benchmark")
+    if benchmark is not None and benchmark not in inputs_cfg["series"]:
+        raise ValueError("rotation.benchmark must name an inputs.series alias")
+    return {"rank": rank, "every": every, "top_k": top_k, "benchmark": benchmark}
 
 
 def entry_signal_series(df, spec):
@@ -298,7 +325,8 @@ def validate_spec(spec, capital, risk_pct=None):
     """
     entry_filters(spec)
     referenced_features(spec)
-    spec_inputs.validate(spec, expressions(spec))
+    inputs_cfg = spec_inputs.validate(spec, expressions(spec))
+    rotation_config(spec, inputs_cfg)
     capital, risk_pct = risk_parameters(spec, capital, risk_pct)
     validate_exit(spec.get("exit"))
     return capital, risk_pct

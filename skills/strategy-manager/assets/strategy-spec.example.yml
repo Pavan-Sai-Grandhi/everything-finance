@@ -98,6 +98,21 @@ ranking:                              # used by basket/ranked methods (else null
 inputs:
   series:                             # alias -> yfinance symbol (an index, a sector index, a stock)
     mkt: "^CRSLDX"                    # Nifty 500; e.g. entry.signal "mkt.Close > mkt.sma200"
+  # ranks:                            # cross-sectional rank across the symbols in the run
+  #   mom:                            # read as mom (1 = best) and mom_pct (rank / ranked count)
+  #     score:                        # weighted sum of each column's daily z-score across symbols
+  #       - {column: retvol126, weight: 0.5}
+  #       - {column: retvol252, weight: 0.5}
+
+# Optional: turns the backtest into ONE portfolio instead of per-symbol accounts
+# (finance/compute/rotation.py). Every `every` sessions hold the `top_k` best-ranked symbols whose
+# entry.signal holds (optional here: an eligibility filter), equal weight. A rotation spec has no
+# exit block (the rank exits) and no R-multiple; the live screen refuses it.
+# rotation:
+#   rank: mom                         # an inputs.ranks name
+#   every: 63                         # sessions between rebalances
+#   top_k: 10
+#   benchmark: mkt                    # optional inputs.series alias, buy-and-hold comparison
 
 entry:
   trigger: "close > prior_20d_high AND volume > 1.5 * vol10"   # human-readable description
