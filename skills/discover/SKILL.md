@@ -114,7 +114,9 @@ The deliverable is an actionable signal, so the path stops at the signal.
 
 1. **Scan**: `run_sector_screen(top=<N>)` (or a sector spec via `--strategy`): sectoral indices
    ranked by relative strength and classified. Deterministic, no triage pass;
-   `get_market_context`'s sector leaders and laggards are a cross-check.
+   `get_market_context`'s sector leaders and laggards are a cross-check. A sector spec's
+   `universe` adds saved baskets and the Nifty 500 industries. A row with a `parabolic` or
+   `stage4` flag is named as a warning, never shortlisted as the top pick without saying so.
 2. **Shortlist** the rotation with the top three named.
 3. **Deep**, on confirmation: one `everything-finance:terminal-analyst` per sector running
    `sector-analysis <sector>` (no focus stock, output

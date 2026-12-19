@@ -88,6 +88,14 @@ column across the symbols with a bar and every column finite that day, sums by w
 `sources/universe.industries(name)` returns `({symbol: NSE industry}, gaps)` from a named index's constituent CSV,
 cached dated with the stale-cache fallback the symbol lists use. `test_universe.py`.
 
+### `finance/compute/basket.py` — synthetic indices
+*A series reference → OHLCV.* `history_df(ref, period)` serves `basket:<name>` (members in
+`state/baskets/<name>.yml`, at least `MIN_MEMBERS`), `industry:<NSE industry>` (its Nifty 500 constituents) or
+any exchange symbol (to `prices.history_df`). `build(members, period)` is the equal-weight index, rebalanced
+daily from members' adjusted close-to-close changes, base 100; a session with fewer than `MIN_MEMBERS` priced
+members is left out; volume is traded value. No cap weighting: no source serves dated share counts. Consumers:
+`spec_inputs.default_series_loader`, `technicals.report`, `sector_scan`. `test_basket.py`.
+
 ### `finance/compute/rotation.py` — the ranked rotation book
 *Rotation spec + frames + inputs → one portfolio.* Consumer: `compute/backtest.py` when the spec has `rotation`.
 Decides at the close every `every` sessions, fills at the next open in whole shares, resets the targets to equal
@@ -394,7 +402,7 @@ Key blocks and who reads them:
 | `regime_required` | generate | `select_strategy`, trade-tracker | conditions checked against the live **market-context** artifact at PICK time |
 | `screening.fundamental` | generate | discover Stage 1 | `provider: tickertape` + `query` (Tickertape catalogue field names, `>`/`<` only) + `max_survivors` |
 | `screening.technical` | generate | discover Stage 2 | `provider: tradingview` (+`tradingview_filters`) or `compute` (+`compute_filters` naming `ta` features) |
-| `inputs` | generate | `run_strategy_screen`, `run_backtest` (both via `compute/spec_inputs.py`) | dated inputs beyond the symbol's own bars, read in any expression as `<alias>.<column>`: `series` (alias → yfinance symbol); `groups` (alias → `map` symbol→group: `nse_industry`, a mapping or a file; `series` group→symbol: `nse_sectors` or a mapping), so each symbol reads its own group's series. As-of joined, so no look-ahead. `ranks` (name → weighted z-score of `ta` columns), across the run's symbols read as `<name>` (1 = best) and `<name>_pct`, or with `over: <group alias>` across every series of that group read as `<alias>.<name>`. `events` (name → `nse_results` or a `{SYMBOL: [timestamps]}` file), read as `<name>_age` / `<name>_ret` / `<name>_volx` from each event's reaction session |
+| `inputs` | generate | `run_strategy_screen`, `run_backtest` (both via `compute/spec_inputs.py`) | dated inputs beyond the symbol's own bars, read in any expression as `<alias>.<column>`: `series` (alias → series reference: a yfinance symbol, `basket:<name>` or `industry:<NSE industry>`); `groups` (alias → `map` symbol→group: `nse_industry`, a mapping or a file; `series` group→reference: `nse_sectors`, `member_baskets` (each group's own members, equal-weight) or a mapping), so each symbol reads its own group's series. As-of joined, so no look-ahead. `ranks` (name → weighted z-score of `ta` columns), across the run's symbols read as `<name>` (1 = best) and `<name>_pct`, or with `over: <group alias>` across every series of that group read as `<alias>.<name>`. `events` (name → `nse_results` or a `{SYMBOL: [timestamps]}` file), read as `<name>_age` / `<name>_ret` / `<name>_volx` from each event's reaction session |
 | `rotation` | generate | `run_backtest` (via `compute/rotation.py`); the live screen refuses it | `{rank, every, top_k, benchmark?}`: one equal-weight book of the `top_k` best-ranked symbols whose optional `entry.signal` holds, rebalanced every `every` sessions. No `exit` block and no R; judged on return and drawdown against `benchmark` (an `inputs.series` alias) |
 | `entry`/`exit`/`sizing` | generate | `run_strategy_screen`, `run_backtest` (both via `compute/strategy.py`) | `entry.signal` (required machine trigger); `exit`: stop (auto-floored at max(0.5·ATR, 1% price)) / target (`measured_move`\|`min_rrr`\|`trailing`\|`signal`\|`none`) / min_rrr (at least 1.5) / time_stop / **`trail_atr`** (ATR trailing stop) / **`exit_signal`** (close-on-condition, entry grammar); %-risk |
 | `expectancy_assumptions` | **`run_backtest`** results, written back by strategy-manager | strategy-manager validate, `select_strategy` | `{win_rate, expectancy_R, profit_factor, n_trades, validated_by}`. strategy-manager applies the activation gate — `active` only on `expectancy_R > 0.2` over ≥~30 trades; `select_strategy` ranks on `expectancy_R` |
@@ -466,8 +474,12 @@ gate ran) and capped to top N. A name a gate cannot evaluate is dropped with a g
 **Producer:** `run_sector_screen` (on `compute/sector_scan.py`). **Consumer:** `discover` (`sectors --invest`),
 `sector-analysis` (reads a sector's classified RS row instead of re-deriving it). **Location:**
 `paths.report_dir("discover")/sector-scan-<hash>.json` (`out` is a filename prefix; read the returned path). **Shape:** `{as_of, generated_on, metric, ranking_rule,
-shortlist:[{rank, sector, ticker, rs_vs_nifty:{1m,3m,6m}, rs_class, returns}], report_path}` for `rs_vs_nifty`
-(the default), or `[{rank, sector, pe, pe_percentile}]` for `index_valuation_percentile`. RS is the shared
+shortlist:[{rank, sector, ticker, kind, rs_vs_nifty:{1m,3m,6m}, rs_class, returns, stage, ext150_pct, peak_flags}], report_path}`
+for `rs_vs_nifty` (the default), or `[{rank, sector, pe, pe_percentile}]` for `index_valuation_percentile`.
+`kind` is `index`, `basket` or `industry`; the spec's `universe: {indices: nse_sectors|none, baskets: [...]|all,
+industries: bool}` chooses them (default: the indices only). `stage` is `ta.stage(close, 150)`, `ext150_pct` the
+close's % above its 150-day EMA, and `peak_flags` names `parabolic` (above `PARABOLIC_EXT_PCT`, 70) and `stage4`
+(stage 4 with 63-session lower highs), the price half of `methods/sectors/framework.md`'s peak checklist. RS is the shared
 `compute/relative_strength.py` primitive, so a sector's RS and a stock's RS agree.
 
 ## Artifact: market-context
@@ -624,7 +636,7 @@ their own blocks.
 | `management-analysis` | `management-block` | `integrity` (the hard gate), **`integrity_checks`** (all seven sub-checks, each PASS/FLAG/FAIL/NOT-CHECKED), `skill`, `overall_grade`, `confidence`, `axis: governance` |
 | `valuation-analysis` | `valuation-block` | `combined_stance` (from `reconcile_valuation`, unchanged), `led_by`, **`dcf_cheap_below`**/**`dcf_dear_above`** (the prices where the DCF read turns: entry zone and trim review level), `dcf_mos`, **`dcf_mos_market`** (margin of safety at the market's own implied return; `n/a` when `run_dcf` skipped its market view), `dcf_confidence`, **`terminal_weight`**, `pe`, **`pe_basis`**, **`eps_adjustments`**, `peg`, `peer_median_pe`, **`peers_priced`**, **`ev_ebitda`**, `relative_stance`, `axis: valuation` |
 | `news-scan` | `news-block` | `sentiment_score` (−2…+2), `confidence`, `recurring_theme`, `next_event`, `axis: growth_durability` |
-| `sector-analysis` | `sector-block` | `sector`, `rs_class`, `story` (`structural_growth`\|`cyclical_upswing`\|`mature`\|`cyclical_downswing`\|`structural_decline`), `story_confidence`, `stance`, `confidence`, `focus_position`. The portfolio-manager reads `story` as a bound on the call. |
+| `sector-analysis` | `sector-block` | `sector`, `rs_class`, `story` (`structural_growth`\|`cyclical_upswing`\|`mature`\|`cyclical_downswing`\|`structural_decline`), `story_confidence`, `cycle_length` (`long`\|`medium`\|`short`), `stage` (1–4 or `n/a`), `peak_flags` (`none`, or `parabolic`/`stage4`), `stance`, `confidence`, `focus_position`. The portfolio-manager reads `story` as a bound on the call. |
 | `deep-analysis` (`quick` mode) | `quick-block` | `verdict ∈ {keep, reject, review}`, `lean` (one line), `flags`, `reasons`, `gaps`. A screen from structured data only, run in the current context with no sub-agents. Discover keeps the scan order among keeps and lists `review` separately. `keep` is not a BUY or an integrity pass. |
 | `contest-researcher` | `contest-block` | `lean ∈ {bull, bear, genuinely split}`, `axis`, one-line `bull`, one-line `bear` |
 | `debate-researcher` (`side: bull` and `side: bear`) | `debate-block` | `side`, `round`, `axis`, `claim`, `conceded`, `new_evidence` |

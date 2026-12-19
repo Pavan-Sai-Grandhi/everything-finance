@@ -150,6 +150,10 @@ and 7 feed the market's read.
    - `mature`: grows with GDP; consolidation sets returns.
    - `structural_decline`: shrinking demand or a substitute.
 
+   Classify the **cycle length** (`long`, `medium` or `short`) and write the **exit criteria**
+   now, before the view is taken (`methods/sectors/framework.md` → *Cycle length and exit
+   criteria*).
+
    Name the single thing that would break the story. For a disruption threat, state the bear and
    bull cases, then track revenue and margin rather than pick one
    [soic-sectors:PM4Tu3Oj-YU@33:42]. A story with no sourced size or growth is
@@ -215,6 +219,11 @@ and 7 feed the market's read.
      - At a cyclical low, read value on price to sales [soic-sectors:BtlIHcvhYZg@01:23]
        [soic-sectors:BtlIHcvhYZg@31:11].
 
+**The sector peak checklist** (`methods/sectors/framework.md`) runs on every sector read: the
+row's `stage`, `ext150_pct` and `peak_flags` from `run_sector_screen`, then the four judgement
+items. A `parabolic` or `stage4` flag is a warning on a sector being entered and an exit trigger
+on one held.
+
 **Signals the cycle has turned against a sector or a name**, read from concalls and filings:
 
 - Managements start talking about cost cutting [soic-sectors:PM4Tu3Oj-YU@23:39].
@@ -231,8 +240,9 @@ and 7 feed the market's read.
    leaders and stance as they are; work only the focus-stock position (method step 6), and note
    `sector body reused from cache (generated <date>)`.
 3. **Otherwise**: write the growth story first, then the method's six steps in order. A sector
-   the screen does not cover (cement, hotels, retail, media) has no RS row: report it as a gap, or
-   compute it on a named constituent basket and say it is a basket, not an index.
+   with no NSE index (cement, hotels, media, a niche) is ranked as a basket: run
+   `run_sector_screen` with `universe: {industries: true}` or a saved basket, and say it is a
+   basket of named members, not an index.
 4. **No unsourced tailwind, headwind or story claim** (the method's evidence rule): an unsourced
    factor is a Data gaps line, not a bullet.
 5. **Seed the cache** whenever step 3 ran: write the sector-level body (not the focus-stock
@@ -248,6 +258,7 @@ and 7 feed the market's read.
 <!-- sector-block
 sector: <slug>   rs_class: Leading | Improving | Weakening | Lagging
 story: structural_growth | cyclical_upswing | mature | cyclical_downswing | structural_decline   story_confidence: low | med | high
+cycle_length: long | medium | short   stage: 1 | 2 | 3 | 4 | n/a   peak_flags: none | parabolic, stage4
 stance: favorable | neutral | unfavorable   confidence: low | med | high
 focus_position: leader | laggard | n/a
 -->
@@ -268,12 +279,14 @@ focus_position: leader | laggard | n/a
 **Policy & regulation**: each item with the issuing authority, document number and date; what it does and until when
 **Competitive structure**: fragmented or consolidated, who sets price, barriers to entry, where returns are made
 **Lifecycle & verdict**: the `story` class with one paragraph on why, and the one thing that would break it
+**Cycle length & exit criteria**: long / medium / short and why; the price trigger and the business trigger that would end the view
 
 ### The market's read
 **RS vs Nifty**: 1M <±x.x%> / 3M <±x.x%> / 6M <±x.x%> → classification
 **Cycle position**: one line on where it sits in the rotation and why now
 **KPI snapshot**: the sector's signature KPIs, reading and trend, each sourced; current margins against their own long-run average
 **Valuation vs its history**: the index's P/E or P/B percentile, and whether the multiple and earnings growth agree
+**Peak checklist**: stage, extension above the 150-day EMA and any flag; then IPO/QIP clustering, growth deceleration, earnings against GDP and capital flooding in, each sourced or a gap; warning or exit trigger
 **Tailwinds**: up to 3, each with its source; "none sourced" is a valid answer
 **Headwinds**: up to 3, each with its source
 **Leaders / laggards**: 3 leaders and the weakest name, one KPI each

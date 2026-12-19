@@ -6,8 +6,7 @@ disagree with the screen that surfaced the stock.
 import math
 
 from finance import spine
-from finance.compute import ta
-from finance.sources import prices
+from finance.compute import basket, ta
 
 _SOURCE = "finance.compute.technicals"
 PATTERNS = ("bullish_engulfing", "bearish_engulfing", "hammer", "shooting_star", "piercing",
@@ -31,10 +30,10 @@ def report(symbol, period="1y", features=None, drop_last=False, fresh=False):
     `features` adds `ta` tokens (`ema100`, `rsi9`, `nr7`) to the standard set. `drop_last`
     excludes the final bar, for when it is an unclosed session.
     """
-    frame, gaps = prices.history_df(symbol, period=period, adjusted=True, fresh=fresh)
+    frame, gaps = basket.history_df(symbol, period=period, fresh=fresh)
+    label = symbol if basket.is_basket(symbol) else spine.norm_symbol(symbol)
     if frame is None or frame.empty:
-        return spine.envelope(False, _SOURCE, {"symbol": spine.norm_symbol(symbol)},
-                              gaps or ["no candles"])
+        return spine.envelope(False, _SOURCE, {"symbol": label}, gaps or ["no candles"])
     if drop_last:
         frame = frame.iloc[:-1]
     unknown = [name for name in features or [] if not ta.is_feature(name)]
@@ -50,7 +49,7 @@ def report(symbol, period="1y", features=None, drop_last=False, fresh=False):
             for index, row in frame.iterrows()]
     latest = rows[-1]
     return spine.envelope(True, _SOURCE, {
-        "symbol": spine.norm_symbol(symbol),
+        "symbol": label,
         "as_of": latest["date"],
         "bars": len(rows),
         "latest": {k: v for k, v in latest.items() if k not in PATTERNS},

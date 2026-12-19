@@ -6,6 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from finance.compute import ta, technicals
+from finance.sources import prices
 from finance.tests.harness import check, run
 
 pd = ta.pd
@@ -21,7 +22,7 @@ def _frame(n=260):
 
 def test_report_carries_the_indicator_of_record():
     frame = _frame()
-    with mock.patch.object(technicals.prices, "history_df", return_value=(frame, [])):
+    with mock.patch.object(prices, "history_df", return_value=(frame, [])):
         env = technicals.report("TESTCO", features=["ema100", "nr7"])
     latest = env["data"]["latest"]
     check("report is ok on a full series", env["ok"], env.get("gaps"))
@@ -37,13 +38,13 @@ def test_report_carries_the_indicator_of_record():
 
 def test_drop_last_and_bad_inputs():
     frame = _frame()
-    with mock.patch.object(technicals.prices, "history_df", return_value=(frame, [])):
+    with mock.patch.object(prices, "history_df", return_value=(frame, [])):
         env = technicals.report("TESTCO", drop_last=True)
         check("drop_last strikes levels on the prior session",
               env["data"]["as_of"] == frame.index[-2].date().isoformat(), env["data"]["as_of"])
         check("an unknown feature token is a labelled gap",
               not technicals.report("TESTCO", features=["vibes9"])["ok"])
-    with mock.patch.object(technicals.prices, "history_df", return_value=(None, ["fetch blocked"])):
+    with mock.patch.object(prices, "history_df", return_value=(None, ["fetch blocked"])):
         env = technicals.report("TESTCO")
     check("no candles is ok:false with the source gap", not env["ok"] and env["gaps"] == ["fetch blocked"], env)
 

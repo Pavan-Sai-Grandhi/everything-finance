@@ -186,7 +186,7 @@ def test_group_validation():
 
 def test_nse_sectors_mapping():
     from finance.sources import market
-    mapped = spec_inputs._group_series("nse_sectors")
+    mapped = spec_inputs._group_series("nse_sectors", {})
     check("nse_sectors maps NSE industries to the verified sector tickers",
           mapped["Information Technology"] == market.SECTOR_YF["IT"] and set(mapped.values()) <= set(market.SECTOR_YF.values()))
 

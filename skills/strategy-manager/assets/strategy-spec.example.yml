@@ -98,10 +98,13 @@ ranking:                              # used by basket/ranked methods (else null
 inputs:
   series:                             # alias -> yfinance symbol (an index, a sector index, a stock)
     mkt: "^CRSLDX"                    # Nifty 500; e.g. entry.signal "mkt.Close > mkt.sma200"
+    # cdmo: "basket:cdmo"             # a saved basket (state/baskets/cdmo.yml), equal-weight
+    # capg: "industry:Capital Goods"  # an NSE industry's Nifty 500 members, equal-weight
   # groups:                           # each symbol reads its own group's series
   #   sector:                         # read as sector.Close, sector.roc126, sector.<rank over sector>
   #     map: nse_industry             # nse_industry (Nifty 500 CSV) | {SYMBOL: group} | path to YAML/JSON
-  #     series: nse_sectors           # nse_sectors (NSE industry -> sector index) | {group: yfinance symbol}
+  #     series: nse_sectors           # nse_sectors (NSE industry -> sector index) | member_baskets
+  #                                   # (each group's own members, equal-weight: every industry) | {group: reference}
   # events:                           # dated per-symbol events
   #   results: nse_results            # nse_results (NSE results filings) | path to {SYMBOL: [timestamps]}
   #                                   # read as results_age (sessions since the reaction session, 0 on it),
@@ -134,7 +137,9 @@ entry:
   # "k * col", "A or B"; the list is ANDed. Columns can be any finance/compute/ta.py feature:
   #   - parameterized indicators <kind><N>[_rising]: ema21, sma100, rsi9, atr20, adx14,
   #     hh50, ll20, vol30, nr5, ema21_rising, roc126 (% return), retvol252 (return over
-  #     annualised 1-year volatility)  (any period — no plugin change needed)
+  #     annualised 1-year volatility), ext150 (% above the 150 EMA), stage150 (Weinstein
+  #     stage 1-4: "stage150 between 2 and 2"), lh63 / hl63 (lower highs / higher lows)
+  #     (any period — no plugin change needed)
   #   - an input column, <alias>.<column>: mkt.Close, mkt.sma200 (see inputs above)
   #   - registered patterns/signals: inside_bar, outside_bar, bullish_engulfing, hammer, doji,
   #     coil_breakout, golden_cross, macd_bullish_cross, rsi_oversold, bb_squeeze,

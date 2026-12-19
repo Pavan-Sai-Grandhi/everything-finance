@@ -36,6 +36,26 @@ support/resistance decide.
 For a thesis, name the two levels that kill it: the support whose break ends the bull case and
 the resistance whose break ends the bear case, each with its touch evidence.
 
+## Stage analysis
+
+A stage reads where a series sits in its cycle, and works on any series: a stock, a sector index
+or a custom industry basket. Reading it on an industry's own index is how a sector top shows
+early: lower highs on the index mean stage 4 may be starting [soic-cycles:WuipYcJcChU@24:24]
+[soic-cycles:WuipYcJcChU@25:45]. A sector entering stage 2 is where a new leader shows
+[soic-cycles:WuipYcJcChU@46:37].
+
+The `stage<N>` token in `finance/compute/ta.py` is the one definition, against the N-session
+average (`stage150`, the 30-week average) [plugin]:
+
+- **Stage 2 (markup):** the close is above a rising average.
+- **Stage 4 (markdown):** the close is below a falling average.
+- **Stage 3 (top):** after a stage 2, the average has flattened or price has crossed it.
+- **Stage 1 (base):** after a stage 4, the same.
+
+Rising or falling means the average moved more than 1% over 20 sessions [plugin]. `lh<N>` (the
+last N sessions' high below the N before) and `hl<N>` (higher lows) read the swing structure
+beside it. A spec or screen asks "sector in stage 2" as `sector.stage150 between 2 and 2`.
+
 ## Moving averages [varsity-ta]
 
 - Price above a rising 50-EMA is a tradeable uptrend; position against the 200-EMA is the

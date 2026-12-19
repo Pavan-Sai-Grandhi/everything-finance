@@ -14,7 +14,7 @@ never a later one, and nothing older than `STALE_DAYS`.
       groups:              # alias -> symbol-to-group map + group-to-series map
         sector:            # expressions read sector.Close, sector.roc126, sector.srs_pct, ...
           map: nse_industry          # nse_industry | {SYMBOL: group} | path to a YAML/JSON mapping
-          series: nse_sectors        # nse_sectors | {group: yfinance symbol}
+          series: nse_sectors        # nse_sectors | member_baskets | {group: series reference}
       ranks:               # cross-sectional ranks
         mom:               # over the run's symbols: read as mom (1 = best) and mom_pct
           score:           # weighted sum of each column's cross-sectional z-score
@@ -91,10 +91,10 @@ def _group(value, label):
         raise ValueError(f"{label}.map must be nse_industry, a mapping or a file path")
     if isinstance(gmap, dict) and any(not isinstance(k, str) or not isinstance(v, str) for k, v in gmap.items()):
         raise ValueError(f"{label}.map maps symbols to group names")
-    if not (series == "nse_sectors" or (isinstance(series, dict) and series
+    if not (series in ("nse_sectors", "member_baskets") or (isinstance(series, dict) and series
                                          and all(isinstance(k, str) and isinstance(v, str) and v.strip()
                                                  for k, v in series.items()))):
-        raise ValueError(f"{label}.series must be nse_sectors or a mapping of group to symbol")
+        raise ValueError(f"{label}.series must be nse_sectors, member_baskets or a mapping of group to symbol")
     return {"map": gmap, "series": series}
 
 
@@ -212,8 +212,11 @@ def cross_rank(frames, score):
 
 
 def default_series_loader(ticker, years):
-    from finance.sources import prices
-    return prices.history_df(ticker, period=f"{years}y", adjusted=True)
+    """Any series reference: an exchange symbol, basket:<name> or industry:<Industry>."""
+    from finance.compute import basket
+    if isinstance(ticker, tuple):
+        return basket.build(list(ticker), period=f"{years}y")
+    return basket.history_df(ticker, period=f"{years}y")
 
 
 def default_group_map_loader(spec_map):
@@ -279,7 +282,14 @@ def event_columns(frame, stamps, name):
                         index=frame.index)
 
 
-def _group_series(series):
+def _group_series(series, membership):
+    """{group: series reference}. member_baskets prices each group as an equal-weight
+    basket of its own members (a tuple reference)."""
+    if series == "member_baskets":
+        groups = {}
+        for symbol, group in membership.items():
+            groups.setdefault(group, []).append(symbol)
+        return {group: tuple(sorted(members)) for group, members in groups.items()}
     if series != "nse_sectors":
         return dict(series)
     from finance.sources import market
@@ -291,9 +301,10 @@ def _load(loader, ticker, years, label, gaps):
         raw, source_gaps = loader(ticker, years)
     except Exception as exc:  # noqa: BLE001 — a failed input is a gap, never a crash
         raw, source_gaps = None, [str(exc)]
-    gaps.extend(f"{label} ({ticker}): {gap}" for gap in source_gaps)
+    name = f"basket of {len(ticker)}" if isinstance(ticker, tuple) else ticker
+    gaps.extend(f"{label} ({name}): {gap}" for gap in source_gaps)
     if raw is None or not len(raw):
-        gaps.append(f"{label} ({ticker}): no history; conditions on it never hold")
+        gaps.append(f"{label} ({name}): no history; conditions on it never hold")
         return None
     return raw
 
@@ -314,7 +325,7 @@ def _group_columns(alias, group_cfg, cfg, tokens, frames, years, series_loader, 
     except Exception as exc:  # noqa: BLE001
         membership, map_gaps = {}, [str(exc)]
     gaps.extend(f"inputs.groups.{alias}.map: {gap}" for gap in map_gaps)
-    by_group = _group_series(group_cfg["series"])
+    by_group = _group_series(group_cfg["series"], membership)
     needed = set(by_group.values()) if ranks else {by_group[membership[s]] for s in frames
                                                    if membership.get(s) in by_group}
     loaded = {}
