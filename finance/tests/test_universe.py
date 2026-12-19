@@ -129,5 +129,27 @@ def test_custom_universes_keep_independent_snapshots():
           open(first["data"]["universe_path"]).read().split() == ["TCS"])
 
 
+
+def test_industries_parse_cache_and_fallback():
+    import glob
+    from finance import paths
+    for old in glob.glob(os.path.join(paths.cache_dir("universe"), "industry-*.json")):
+        os.remove(old)
+    orig = _stub(_INDEX_CSV)
+    try:
+        mapping, gaps = universe.industries("nifty50", fresh=True)
+        check("industries maps each symbol to its CSV industry",
+              mapping == {"RELIANCE": "Energy", "TCS": "IT"} and gaps == [], (mapping, gaps))
+        transport.request = lambda *a, **k: (_ for _ in ()).throw(AssertionError("refetched"))
+        check("a same-day call reads the cache", universe.industries("nifty50")[0] == mapping)
+        transport.request = lambda *a, **k: (None, "fixture outage")
+        stale, gaps = universe.industries("nifty50", fresh=True)
+        check("a failed fetch falls back to the cache with a gap",
+              stale == mapping and "fixture outage" in gaps[0], gaps)
+        check("an unknown index is a gap", universe.industries("fno")[0] == {})
+    finally:
+        transport.request = orig
+
+
 if __name__ == "__main__":
     run(globals())

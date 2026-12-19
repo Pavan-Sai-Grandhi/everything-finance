@@ -23,6 +23,7 @@ import hashlib
 from datetime import date
 
 from finance import paths
+from finance import spine
 from finance import transport
 from finance.spine import envelope as _envelope, norm_symbol as _norm
 
@@ -149,6 +150,40 @@ def resolve_symbols(name, fresh=False):
                 [f"{key} constituents: fetch failed ({gap}); using cached "
                  f"{os.path.basename(stale)}"])
     return [], [f"{key} constituents: {gap or 'no data'}, and no cached copy"]
+
+
+def _parse_industries(text):
+    """A constituent CSV → {symbol: NSE industry}."""
+    out = {}
+    for row in csv.DictReader(io.StringIO(text or "")):
+        sym, industry = _norm(row.get("Symbol")), (row.get("Industry") or "").strip()
+        if sym and industry:
+            out[sym] = industry
+    return out
+
+
+def industries(name="nifty500", fresh=False):
+    """`({symbol: NSE industry}, gaps)` from a named index's constituent CSV.
+
+    Cached dated beside the symbol lists, with the same stale-cache fallback. Covers the
+    index's current constituents only.
+    """
+    key = name.strip().lower() if isinstance(name, str) else ""
+    if key not in _INDEX_FILES:
+        return {}, [f"industries: {name!r} is not one of {sorted(_INDEX_FILES)}"]
+    path = _cache_path(f"industry-{key}").replace(".txt", ".json")
+    if not fresh and os.path.exists(path):
+        return spine.read_json(path), []
+    body, gap = transport.request(_INDEX_CSV.format(fname=_INDEX_FILES[key]),
+                                  referer=_referer(), timeout=25)
+    mapping = {} if gap else _parse_industries(body)
+    if mapping:
+        spine.write_json(mapping, path)
+        return mapping, []
+    hits = sorted(glob.glob(os.path.join(paths.cache_dir("universe"), f"industry-{key}-*.json")))
+    if hits:
+        return spine.read_json(hits[-1]), [f"{key} industries: fetch failed ({gap or 'no rows'}); using cached {os.path.basename(hits[-1])}"]
+    return {}, [f"{key} industries: {gap or 'no rows'}, and no cached copy"]
 
 
 def _key_for(name):

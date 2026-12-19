@@ -62,6 +62,16 @@ SECTOR_YF = {
     "PSUBank": "^CNXPSUBANK",
 }
 
+# NSE constituent-CSV industry -> the SECTOR_YF index that tracks it. Healthcare maps to
+# Nifty Pharma, which leaves out hospitals; Power and Oil Gas both map to Nifty Energy. An
+# industry absent here has no sector series.
+INDUSTRY_SECTOR = {
+    "Financial Services": "FinServ", "Information Technology": "IT", "Healthcare": "Pharma",
+    "Automobile and Auto Components": "Auto", "Fast Moving Consumer Goods": "FMCG",
+    "Metals & Mining": "Metal", "Realty": "Realty", "Oil Gas & Consumable Fuels": "Energy",
+    "Power": "Energy",
+}
+
 # The cap tiers a cap-tier valuation read is built on, in ascending size order.
 CAP_TIER_INDICES = ["NIFTY SMALLCAP 250", "NIFTY MIDCAP 150", "NIFTY 50"]
 

@@ -172,8 +172,8 @@ def rotation_config(spec, inputs_cfg):
     if spec.get("exit"):
         raise ValueError("a rotation spec exits on the rank at each rebalance; remove its exit block")
     rank = block.get("rank")
-    if rank not in inputs_cfg["ranks"]:
-        raise ValueError("rotation.rank must name an inputs.ranks entry")
+    if rank not in spec_inputs.symbol_ranks(inputs_cfg):
+        raise ValueError("rotation.rank must name an inputs.ranks entry over the symbols")
     every, top_k = block.get("every"), block.get("top_k")
     if type(every) is not int or every <= 0 or type(top_k) is not int or top_k <= 0:
         raise ValueError("rotation.every and rotation.top_k must be positive integers")

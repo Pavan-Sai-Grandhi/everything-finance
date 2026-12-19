@@ -98,11 +98,18 @@ ranking:                              # used by basket/ranked methods (else null
 inputs:
   series:                             # alias -> yfinance symbol (an index, a sector index, a stock)
     mkt: "^CRSLDX"                    # Nifty 500; e.g. entry.signal "mkt.Close > mkt.sma200"
+  # groups:                           # each symbol reads its own group's series
+  #   sector:                         # read as sector.Close, sector.roc126, sector.<rank over sector>
+  #     map: nse_industry             # nse_industry (Nifty 500 CSV) | {SYMBOL: group} | path to YAML/JSON
+  #     series: nse_sectors           # nse_sectors (NSE industry -> sector index) | {group: yfinance symbol}
   # ranks:                            # cross-sectional rank across the symbols in the run
   #   mom:                            # read as mom (1 = best) and mom_pct (rank / ranked count)
   #     score:                        # weighted sum of each column's daily z-score across symbols
   #       - {column: retvol126, weight: 0.5}
   #       - {column: retvol252, weight: 0.5}
+  #   srs:                            # with over: rank every series of that group alias instead,
+  #     over: sector                  #   read as sector.srs / sector.srs_pct; "sector.srs_pct <= 0.34"
+  #     score: [{column: roc126, weight: 1}]   # keeps stocks in a top-third sector by 6-month return
 
 # Optional: turns the backtest into ONE portfolio instead of per-symbol accounts
 # (finance/compute/rotation.py). Every `every` sessions hold the `top_k` best-ranked symbols whose

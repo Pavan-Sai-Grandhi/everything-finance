@@ -129,5 +129,81 @@ def test_new_tokens():
     check("retvol is missing before a year of history", pd.isna(rv.iloc[200]))
 
 
+
+def sector_spec(signal=None, series=None):
+    spec = {**fixtures.BACKTEST_SPEC, "inputs": {
+        "groups": {"sector": {"map": {"AAA": "Strong", "BBB": "Weak", "CCC": "Orphan"},
+                              "series": series or {"Strong": "^S", "Weak": "^W", "Middle": "^M"}}},
+        "ranks": {"srs": {"over": "sector", "score": [{"column": "roc126", "weight": 1}]}}}}
+    spec["entry"] = {"signal": fixtures.BACKTEST_SPEC["entry"]["signal"] + (signal or ["sector.srs_pct <= 0.34"])}
+    return spec
+
+
+SECTOR_SERIES = {"^S": index_frame(np.linspace(100, 400, 1500), start="2020-01-01"),
+                 "^M": index_frame(np.linspace(100, 200, 1500), start="2020-01-01"),
+                 "^W": index_frame(np.linspace(100, 110, 1500), start="2020-01-01")}
+
+
+def test_groups_and_group_ranks():
+    frames = {s: fixtures.trend_frame("up") for s in ("AAA", "BBB", "CCC")}
+    spec = sector_spec(signal=["sector.roc126 > 0", "sector.srs_pct <= 0.34"])
+    loads = []
+
+    def loader(ticker, years):
+        loads.append(ticker)
+        return SECTOR_SERIES[ticker], []
+    extras, gaps = spec_inputs.build(frames, spec, strategy.expressions(spec), 5, series_loader=loader)
+    last = {s: extras[s].iloc[-1].to_dict() for s in frames}
+    check("a symbol reads its own group's series",
+          abs(last["AAA"]["sector.roc126"] - ta.roc(SECTOR_SERIES["^S"]["Close"], 126).reindex(frames["AAA"].index).iloc[-1]) < 1e-9, last)
+    check("the group rank is across every group series, not just the run's groups",
+          last["AAA"]["sector.srs_pct"] == 1 / 3 and last["BBB"]["sector.srs_pct"] == 1.0, last)
+    check("every mapped series is loaded once for a group rank", sorted(loads) == ["^M", "^S", "^W"], loads)
+    check("a symbol whose group has no series gets NaN and a gap",
+          pd.isna(last["CCC"]["sector.srs_pct"]) and any("Orphan has no series (CCC)" in g for g in gaps), gaps)
+    no_rank = sector_spec(signal=["sector.roc126 > 0"])
+    loads.clear()
+    spec_inputs.build(frames, no_rank, strategy.expressions(no_rank), 5, series_loader=loader)
+    check("without a group rank only the run's groups load", sorted(loads) == ["^S", "^W"], loads)
+
+
+def test_group_validation():
+    for label, spec in [
+        ("a rank over an unknown group is refused",
+         {**sector_spec(), "inputs": {**sector_spec()["inputs"], "ranks": {"srs": {"over": "nope", "score": [{"column": "roc126"}]}}}}),
+        ("a group column must be a feature or one of its ranks", sector_spec(signal=["sector.mom_pct < 1"])),
+        ("a group needs map and series",
+         {**sector_spec(), "inputs": {"groups": {"sector": {"map": "nse_industry"}}}}),
+        ("a rotation cannot rank on a group rank",
+         {**sector_spec(), "entry": {}, "exit": None, "rotation": {"rank": "srs", "every": 5, "top_k": 1}}),
+    ]:
+        try:
+            strategy.validate_spec(spec, 500000)
+            check(label, False)
+        except ValueError:
+            check(label, True)
+
+
+def test_nse_sectors_mapping():
+    from finance.sources import market
+    mapped = spec_inputs._group_series("nse_sectors")
+    check("nse_sectors maps NSE industries to the verified sector tickers",
+          mapped["Information Technology"] == market.SECTOR_YF["IT"] and set(mapped.values()) <= set(market.SECTOR_YF.values()))
+
+
+def test_backtest_sector_filter():
+    def run_with(spec, symbol):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "spec.yml")
+            import yaml
+            with open(path, "w") as fh:
+                yaml.safe_dump(spec, fh)
+            with mock.patch.object(backtest, "load_ohlcv", return_value=(fixtures.trend_frame("up"), [])), \
+                    mock.patch.object(spec_inputs, "default_series_loader", side_effect=lambda t, y: (SECTOR_SERIES[t], [])):
+                return backtest.run(path, symbol, years=2, out=os.path.join(tmp, "r"))["data"]["trades"]
+    check("a symbol in the top-third sector trades", run_with(sector_spec(), "AAA") > 0)
+    check("a symbol in a bottom sector does not", run_with(sector_spec(), "BBB") == 0)
+
+
 if __name__ == "__main__":
     run(globals())
