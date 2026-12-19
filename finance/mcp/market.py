@@ -197,7 +197,9 @@ def run_sector_screen(spec: str | None = None, top: int = 3, fresh: bool = False
                 "no lookahead, stop wins a bar that touches both stop and target). "
                 "Returns win rate, expectancy, profit factor and the worst single-symbol "
                 "drawdown. Each symbol is a separate account, and return counts accounts "
-                "that never traded; this is not a portfolio simulation. The summary JSON "
+                "that never traded. A spec with a `rotation` block is instead one "
+                "equal-weight portfolio of the top-ranked symbols, rebalanced on schedule, "
+                "reported as CAGR and drawdown against its benchmark. The summary JSON "
                 "and trade/equity CSVs are at the returned paths. `symbols` accepts 'largecap20' for the 20-stock liquid "
                 "large-cap basket. Historical validation only — never a live signal."
 )
