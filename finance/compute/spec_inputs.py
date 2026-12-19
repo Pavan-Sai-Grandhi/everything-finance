@@ -23,13 +23,18 @@ never a later one, and nothing older than `STALE_DAYS`.
         srs:               # over a group alias's series: read as sector.srs, sector.srs_pct
           over: sector
           score: [{column: roc126, weight: 1}]
+      events:              # name -> dated per-symbol events: nse_results | path to {SYMBOL: [timestamps]}
+        results: nse_results   # read as results_age, results_ret, results_volx
 
-A rank on day t uses only the members with a bar and a finite score on t.
+A rank on day t uses only the members with a bar and a finite score on t. An event's reaction
+session is the session of its timestamp when filed before the 15:30 IST close, else the next
+session; a date with no time counts as after the close.
 """
 from __future__ import annotations
 
 import math
 import re
+from datetime import time
 
 from finance.compute import ta
 
@@ -37,6 +42,8 @@ pd = ta.pd
 
 OHLCV = ("Open", "High", "Low", "Close", "Volume")
 STALE_DAYS = 7
+MARKET_CLOSE = time(15, 30)
+EVENT_COLUMNS = ("age", "ret", "volx")
 _ALIAS_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _DOTTED_RE = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\.([A-Za-z_]\w*)(?![\w.])")
 
@@ -94,7 +101,7 @@ def _group(value, label):
 def config(spec):
     """The validated `inputs` block: {series, groups, ranks}."""
     block = _mapping(spec.get("inputs"), "inputs")
-    unknown = set(block) - {"series", "groups", "ranks"}
+    unknown = set(block) - {"series", "groups", "ranks", "events"}
     if unknown:
         raise ValueError(f"unknown inputs keys: {sorted(unknown)}")
     taken = set()
@@ -119,7 +126,13 @@ def config(spec):
         if over is not None and over not in groups:
             raise ValueError(f"{label}.over must name an inputs.groups alias")
         ranks[name] = {"score": _score(rank.get("score"), label), "over": over}
-    return {"series": series, "groups": groups, "ranks": ranks}
+    events = {}
+    for name, source in _mapping(block.get("events"), "inputs.events").items():
+        taken.add(_name(name, f"inputs.events.{name}", taken))
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError(f"inputs.events.{name} must be nse_results or a file path")
+        events[name] = source.strip()
+    return {"series": series, "groups": groups, "ranks": ranks, "events": events}
 
 
 def symbol_ranks(cfg):
@@ -217,6 +230,55 @@ def default_group_map_loader(spec_map):
     return {str(k).strip().upper(): str(v) for k, v in loaded.items()}, []
 
 
+def default_events_loader(source, symbol, years):
+    """(timestamps, gaps) of one symbol's events from an `inputs.events` source."""
+    if source == "nse_results":
+        from finance.sources import filings
+        env = filings.results_dates(symbol, years)
+        return (env.get("data") or {}).get("events") or [], list(env.get("gaps") or [])
+    from finance.deps import load_yaml
+    loaded = load_yaml(source)
+    if not isinstance(loaded, dict):
+        raise ValueError(f"{source} must hold a mapping of symbol to timestamps")
+    stamps = {str(k).strip().upper(): v for k, v in loaded.items()}.get(symbol, [])
+    if not isinstance(stamps, list):
+        raise ValueError(f"{source}: {symbol} must map to a list of timestamps")
+    return [str(stamp) for stamp in stamps], [] if stamps else [f"{source}: no events for {symbol}"]
+
+
+def reaction_positions(index, stamps):
+    """Sorted positions in `index` of each event's reaction session; later events only."""
+    out = set()
+    sessions = index.normalize()
+    for raw in stamps:
+        stamp = pd.Timestamp(raw)
+        timed = len(str(raw).strip()) > 10
+        day = stamp.normalize()
+        after_close = not timed or stamp.time() >= MARKET_CLOSE
+        pos = sessions.searchsorted(day, side="right" if after_close else "left")
+        if pos < len(index):
+            out.add(int(pos))
+    return sorted(out)
+
+
+def event_columns(frame, stamps, name):
+    """`<name>_age` (sessions since the latest reaction session, 0 on it), `<name>_ret` (that
+    session's close-to-close % change) and `<name>_volx` (its volume over the prior 20
+    sessions' average), carried until the next event; NaN before the first."""
+    marks = pd.Series(ta.np.nan, index=frame.index)
+    positions = reaction_positions(frame.index, stamps)
+    marks.iloc[positions] = positions
+    latest = marks.ffill()
+    order = pd.Series(range(len(frame)), index=frame.index, dtype=float)
+    ret = 100.0 * frame["Close"].pct_change()
+    volx = frame["Volume"] / frame["Volume"].shift(1).rolling(20).mean()
+    on_event = marks.notna()
+    return pd.DataFrame({f"{name}_age": order - latest,
+                         f"{name}_ret": ret.where(on_event).ffill().where(latest.notna()),
+                         f"{name}_volx": volx.where(on_event).ffill().where(latest.notna())},
+                        index=frame.index)
+
+
 def _group_series(series):
     if series != "nse_sectors":
         return dict(series)
@@ -281,7 +343,8 @@ def _group_columns(alias, group_cfg, cfg, tokens, frames, years, series_loader, 
     return out
 
 
-def build(frames, spec, expressions, years, series_loader=None, group_map_loader=None):
+def build(frames, spec, expressions, years, series_loader=None, group_map_loader=None,
+          events_loader=None):
     """({symbol: extra-columns frame or None}, gaps) for the symbols in `frames`.
 
     `frames` maps each symbol to its raw OHLCV frame. A symbol gets None when the spec
@@ -291,10 +354,11 @@ def build(frames, spec, expressions, years, series_loader=None, group_map_loader
     cfg = validate(spec, expressions)
     wanted = dotted(expressions)
     own_ranks = symbol_ranks(cfg)
-    if not wanted and not own_ranks:
+    if not wanted and not own_ranks and not cfg["events"]:
         return {symbol: None for symbol in frames}, []
     series_loader = series_loader or default_series_loader
     group_map_loader = group_map_loader or default_group_map_loader
+    events_loader = events_loader or default_events_loader
     gaps, parts = [], {symbol: [] for symbol in frames}
     for alias, tokens in sorted(wanted.items()):
         if alias in cfg["groups"]:
@@ -311,4 +375,12 @@ def build(frames, spec, expressions, years, series_loader=None, group_map_loader
     for name, score in own_ranks.items():
         for symbol, ranked in (cross_rank(frames, score) if frames else {}).items():
             parts[symbol].append(ranked.rename(columns={"rank": name, "pct": f"{name}_pct"}))
+    for name, source in cfg["events"].items():
+        for symbol, frame in frames.items():
+            try:
+                stamps, event_gaps = events_loader(source, symbol, years)
+            except Exception as exc:  # noqa: BLE001
+                stamps, event_gaps = [], [str(exc)]
+            gaps.extend(f"inputs.events.{name} {symbol}: {gap}" for gap in event_gaps)
+            parts[symbol].append(event_columns(frame, stamps, name))
     return {symbol: pd.concat(p, axis=1) if p else None for symbol, p in parts.items()}, gaps

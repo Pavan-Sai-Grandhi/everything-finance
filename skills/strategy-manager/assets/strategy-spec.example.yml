@@ -102,6 +102,11 @@ inputs:
   #   sector:                         # read as sector.Close, sector.roc126, sector.<rank over sector>
   #     map: nse_industry             # nse_industry (Nifty 500 CSV) | {SYMBOL: group} | path to YAML/JSON
   #     series: nse_sectors           # nse_sectors (NSE industry -> sector index) | {group: yfinance symbol}
+  # events:                           # dated per-symbol events
+  #   results: nse_results            # nse_results (NSE results filings) | path to {SYMBOL: [timestamps]}
+  #                                   # read as results_age (sessions since the reaction session, 0 on it),
+  #                                   # results_ret (its % change), results_volx (its volume / prior 20-day avg);
+  #                                   # e.g. "results_age <= 3", "results_ret > 4", "results_volx > 2"
   # ranks:                            # cross-sectional rank across the symbols in the run
   #   mom:                            # read as mom (1 = best) and mom_pct (rank / ranked count)
   #     score:                        # weighted sum of each column's daily z-score across symbols

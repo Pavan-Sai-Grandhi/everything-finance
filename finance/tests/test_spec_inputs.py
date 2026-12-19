@@ -205,5 +205,77 @@ def test_backtest_sector_filter():
     check("a symbol in a bottom sector does not", run_with(sector_spec(), "BBB") == 0)
 
 
+
+def test_reaction_sessions():
+    idx = pd.date_range("2024-01-01", periods=10, freq="B")  # Mon 1 Jan .. Fri 12 Jan
+    pos = spec_inputs.reaction_positions(idx, [
+        "2024-01-02T14:00:00",   # before the close: that session
+        "2024-01-03T15:30:00",   # at the close: next session
+        "2024-01-06T11:00:00",   # Saturday: Monday
+        "2024-01-09",            # no time: next session
+        "2024-01-12T16:00:00",   # after the last bar: no session yet
+    ])
+    check("reaction sessions respect the 15:30 close and weekends", pos == [1, 3, 5, 7], pos)
+
+
+def test_event_columns():
+    idx = pd.date_range("2024-01-01", periods=30, freq="B")
+    close = pd.Series(100.0, index=idx)
+    close.iloc[25:] = 106.0
+    vol = pd.Series(1000.0, index=idx)
+    vol.iloc[25] = 3000.0
+    frame = pd.DataFrame({"Open": close, "High": close, "Low": close, "Close": close, "Volume": vol})
+    cols = spec_inputs.event_columns(frame, [str(idx[24].date()) + "T18:00:00"], "results")
+    check("no event value before the first event", cols.iloc[:25].isna().all().all(), cols.iloc[20:27])
+    check("age counts sessions from the reaction session",
+          cols["results_age"].iloc[25] == 0 and cols["results_age"].iloc[29] == 4)
+    check("the reaction-day return is carried", abs(cols["results_ret"].iloc[29] - 6.0) < 1e-9)
+    check("the reaction-day volume multiple is carried", abs(cols["results_volx"].iloc[28] - 3.0) < 1e-9)
+
+
+def drift_frame():
+    np_ = np
+    idx = pd.date_range("2022-01-03", periods=400, freq="B")
+    base = np_.linspace(100, 160, 400) + np_.sin(np_.arange(400) / 7) * 2
+    close = pd.Series(base, index=idx)
+    close.iloc[300:] += 12   # a gap up on day 300 that holds
+    vol = pd.Series(1000.0, index=idx)
+    vol.iloc[300] = 4000.0
+    return pd.DataFrame({"Open": close.shift(1).fillna(close.iloc[0]), "High": close + 2,
+                         "Low": close - 2, "Close": close, "Volume": vol}, index=idx)
+
+
+def test_backtest_event_entry():
+    frame = drift_frame()
+    spec = {**fixtures.BACKTEST_SPEC, "inputs": {"events": {"results": "nse_results"}},
+            "entry": {"signal": ["results_age <= 2", "results_ret > 3", "results_volx > 2"]},
+            "exit": {"stop": "recent_swing_low", "target": "min_rrr", "min_rrr": 2, "time_stop_sessions": 60}}
+    stamp = str(frame.index[299].date()) + "T17:00:00"
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "spec.yml")
+        import yaml
+        with open(path, "w") as fh:
+            yaml.safe_dump(spec, fh)
+        with mock.patch.object(backtest, "load_ohlcv", return_value=(frame, [])), \
+                mock.patch.object(spec_inputs, "default_events_loader", return_value=([stamp], [])):
+            env = backtest.run(path, "AAA", years=2, out=os.path.join(tmp, "r"))
+        import csv
+        with open(env["data"]["trades_path"]) as fh:
+            trades = list(csv.DictReader(fh))
+    check("the event entry fires once, the session after the reaction day",
+          len(trades) == 1 and trades[0]["entry_date"] == str(frame.index[301].date()), trades)
+
+
+def test_events_file_loader():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "events.yml")
+        with open(path, "w") as fh:
+            fh.write("abc: ['2024-01-02T14:00:00', '2024-04-02']\n")
+        stamps, gaps = spec_inputs.default_events_loader(path, "ABC", 2)
+        check("a file maps symbols to timestamps", stamps == ["2024-01-02T14:00:00", "2024-04-02"] and gaps == [])
+        stamps, gaps = spec_inputs.default_events_loader(path, "XYZ", 2)
+        check("a symbol absent from the file is a gap", stamps == [] and gaps, gaps)
+
+
 if __name__ == "__main__":
     run(globals())

@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import hashlib
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import urlencode, urlsplit
 
 from finance import paths
@@ -393,6 +393,78 @@ def corporate_actions(symbol):
     return _envelope(bool(res["items"]), "NSE",
                      {"symbol": symbol, "corporate_actions": res["items"]},
                      [res["gap"]] if res["gap"] else [])
+
+
+_RESULT_DESCS = ("financial result updates", "outcome of board meeting")
+RESULTS_CLUSTER_DAYS = 5
+
+
+def _results_rows(rows):
+    """Timestamps (`YYYY-MM-DDTHH:MM:SS`, IST) of the results filings among announcement rows.
+
+    A results filing is NSE's `Financial Result Updates`, or an `Outcome of Board Meeting`
+    whose text names financial results or statements. A bare outcome that names neither is
+    left out: it cannot be told apart from a non-results board meeting. A filing within RESULTS_CLUSTER_DAYS of an earlier one is the
+    same results (a revision, the other statement) and is dropped.
+    """
+    stamps = []
+    for row in rows:
+        desc = str(_first(row, "desc") or "").strip().lower()
+        text = str(_first(row, "attchmntText") or "").lower()
+        if desc not in _RESULT_DESCS or not ("financial result" in text or "financial statement" in text):
+            continue
+        raw = _first(row, "sort_date")
+        try:
+            stamps.append(datetime.strptime(str(raw).strip(), "%Y-%m-%d %H:%M:%S"))
+        except ValueError:
+            continue
+    kept = []
+    for stamp in sorted(set(stamps)):
+        if not kept or (stamp - kept[-1]).days >= RESULTS_CLUSTER_DAYS:
+            kept.append(stamp)
+    return [stamp.isoformat() for stamp in kept]
+
+
+def results_dates(symbol, years=5, fresh=False):
+    """Dated results announcements for one NSE equity over the last `years`, in the envelope.
+
+    `data = {symbol, years, events: [IST timestamp, ...]}`, oldest first, from NSE's
+    announcement archive fetched a year at a time. A failed year is a gap; the rest stand.
+    """
+    symbol = _norm_symbol(symbol)
+    if not symbol or type(years) is not int or years <= 0:
+        return _envelope(False, "NSE", {"symbol": symbol, "events": []},
+                         ["results dates need an NSE symbol and a positive whole number of years"])
+    key = hashlib.sha256(json.dumps([symbol, years]).encode()).hexdigest()[:24]
+    cache = os.path.join(paths.cache_dir("filings"), f"results_{key}.json")
+    cached = spine.read_cache(cache, fresh)
+    if cached and cached.get("ok") is True and (cached.get("data") or {}).get("symbol") == symbol:
+        return cached
+    rows, gaps = [], []
+    end = date.today()
+    for _ in range(years):
+        start = end - timedelta(days=365)
+        url = _symbol_url(_ANN_URL, symbol, from_date=start.strftime("%d-%m-%Y"),
+                          to_date=end.strftime("%d-%m-%Y"))
+        part, gap = _nse_json(url, _ANN_REFERER)
+        if gap:
+            gaps.append(f"NSE announcements {start}..{end}: {gap}")
+        else:
+            scoped, scope_gap = _scope_rows(part, symbol, "NSE announcements")
+            rows.extend(scoped)
+            if scope_gap:
+                gaps.append(scope_gap)
+        end = start - timedelta(days=1)
+    events = _results_rows(rows)
+    if not events:
+        gaps.append(f"no results filings found for {symbol} in {years} years")
+    elif len(events) < 0.9 * 4 * years:
+        gaps.append(f"{symbol}: {len(events)} results filings in {years} years, fewer than four a year; "
+                    "a quarter filed only as a bare board-meeting outcome is missed")
+    env = _envelope(bool(events), "NSE", {"symbol": symbol, "years": years, "events": events}, gaps)
+    if events and not any("NSE announcements" in gap for gap in gaps):
+        spine.write_cache(cache, env)
+    return env
 
 
 def _dedupe(items):

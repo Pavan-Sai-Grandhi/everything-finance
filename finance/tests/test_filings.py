@@ -313,5 +313,41 @@ def test_shareholding_orders_quarters_and_bounds_xbrl_fetch():
     check("invalid quarters never reach NSE", not net.called)
 
 
+
+def _ann(stamp, desc, text, symbol="ABC"):
+    return {"symbol": symbol, "sort_date": stamp, "desc": desc, "attchmntText": text}
+
+
+def test_results_rows():
+    rows = [
+        _ann("2024-10-10 16:06:39", "Financial Result Updates", "ABC has submitted the financial results for the period"),
+        _ann("2024-10-11 10:00:00", "Financial Result Updates", "ABC has submitted the financial results (consolidated)"),
+        _ann("2024-07-16 13:34:48", "Outcome of Board Meeting", "Board Meeting held to consider financial statements for June"),
+        _ann("2024-04-10 16:05:24", "Outcome of Board Meeting", "Outcome of Board Meeting held on April 10, 2024."),
+        _ann("2024-04-01 12:00:00", "Board Meeting Intimation", "to consider and approve the financial results"),
+        _ann("2024-01-12 15:00:00", "Press Release", "press release on the financial results"),
+        _ann("bad date", "Financial Result Updates", "financial results"),
+    ]
+    check("results filings are kept and a revision within days is dropped",
+          filings._results_rows(rows) == ["2024-07-16T13:34:48", "2024-10-10T16:06:39"], filings._results_rows(rows))
+
+
+def test_results_dates_envelope():
+    rows = [_ann(f"{y}-{m:02d}-10 16:00:00", "Financial Result Updates", "the financial results for the period")
+            for y in (2025, 2026) for m in (1, 4, 7, 10)]
+    with patch.object(filings, "_nse_json", return_value=(rows, None)) as fetch:
+        env = filings.results_dates("ABC", years=2, fresh=True)
+    check("one request per year", fetch.call_count == 2)
+    check("events come back oldest first", env["ok"] and env["data"]["events"][0] == "2025-01-10T16:00:00", env)
+    with patch.object(filings, "_nse_json", return_value=([], "blocked")):
+        env = filings.results_dates("ABC", years=2, fresh=True)
+    check("a blocked archive is a gap, not a crash", not env["ok"] and any("blocked" in g for g in env["gaps"]), env)
+    sparse = rows[:3]
+    with patch.object(filings, "_nse_json", side_effect=[(sparse, None), ([], None)]):
+        env = filings.results_dates("ABC", years=2, fresh=True)
+    check("thin coverage is named", any("fewer than four a year" in g for g in env["gaps"]), env["gaps"])
+    check("invalid years are refused", not filings.results_dates("ABC", years=0)["ok"])
+
+
 if __name__ == "__main__":
     run(globals())

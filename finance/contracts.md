@@ -79,7 +79,9 @@ read, on that symbol's sessions. Each join is as-of (latest input bar on or befo
 `STALE_DAYS` old). An input that cannot load leaves NaN columns, so no condition on it holds, plus a gap.
 A group alias maps each symbol to a group (`nse_industry` reads `universe.industries("nifty500")`) and each group
 to a series (`nse_sectors` is `market.INDUSTRY_SECTOR` over `market.SECTOR_YF`); a symbol with no group series gets
-NaN columns and a gap. `validate` refuses an undeclared alias or an unknown column before any fetch. `cross_rank` z-scores each score
+NaN columns and a gap. An event's reaction session is its own session when stamped before 15:30 IST, else the
+next; `event_columns` gives sessions since it, its close-to-close % change and its volume over the prior 20
+sessions' mean, carried until the next event. `validate` refuses an undeclared alias or an unknown column before any fetch. `cross_rank` z-scores each score
 column across the symbols with a bar and every column finite that day, sums by weight and ranks.
 `test_spec_inputs.py`, `test_rotation.py`.
 
@@ -131,7 +133,11 @@ Backtesting.py wiring (fill timing, cost, stop/target precedence, time-stop) in 
 
 ### `finance/sources/filings.py` — exchange-filing fetch + materiality
 Consumers: `get_filings` / `get_shareholding` / `get_corporate_actions`, read by `filings-watch`,
-`daily-brief`, `news-scan`. `classify_materiality(text) -> (tier, emoji, reason)`, `tier ∈ {act-on, monitor,
+`daily-brief`, `news-scan`; `results_dates` by `compute/spec_inputs.py` (`inputs.events: nse_results`).
+`results_dates(symbol, years, fresh=False)` → envelope `data:{symbol, years, events:[IST timestamp…]}` from the
+announcement archive, a year per request: `Financial Result Updates`, or a board-meeting outcome naming financial
+results or statements; filings within 5 days collapse to the first. A bare board-meeting outcome is left out,
+and fewer than four results a year is a gap. `classify_materiality(text) -> (tier, emoji, reason)`, `tier ∈ {act-on, monitor,
 routine}` (🔴/🟡/⚪). `summarize(symbol, days, fresh=False)` → envelope `data:{symbol, days, date,
 material_count, act_on:[…], monitor:[…], routine_count, items:[…], corporate_actions:[…]}`. **Primary key is
 the NSE symbol** — BSE-only is a labelled gap. Also `shareholding(symbol, quarters)` → `data:{symbol,
@@ -388,7 +394,7 @@ Key blocks and who reads them:
 | `regime_required` | generate | `select_strategy`, trade-tracker | conditions checked against the live **market-context** artifact at PICK time |
 | `screening.fundamental` | generate | discover Stage 1 | `provider: tickertape` + `query` (Tickertape catalogue field names, `>`/`<` only) + `max_survivors` |
 | `screening.technical` | generate | discover Stage 2 | `provider: tradingview` (+`tradingview_filters`) or `compute` (+`compute_filters` naming `ta` features) |
-| `inputs` | generate | `run_strategy_screen`, `run_backtest` (both via `compute/spec_inputs.py`) | dated inputs beyond the symbol's own bars, read in any expression as `<alias>.<column>`: `series` (alias → yfinance symbol); `groups` (alias → `map` symbol→group: `nse_industry`, a mapping or a file; `series` group→symbol: `nse_sectors` or a mapping), so each symbol reads its own group's series. As-of joined, so no look-ahead. `ranks` (name → weighted z-score of `ta` columns), across the run's symbols read as `<name>` (1 = best) and `<name>_pct`, or with `over: <group alias>` across every series of that group read as `<alias>.<name>` |
+| `inputs` | generate | `run_strategy_screen`, `run_backtest` (both via `compute/spec_inputs.py`) | dated inputs beyond the symbol's own bars, read in any expression as `<alias>.<column>`: `series` (alias → yfinance symbol); `groups` (alias → `map` symbol→group: `nse_industry`, a mapping or a file; `series` group→symbol: `nse_sectors` or a mapping), so each symbol reads its own group's series. As-of joined, so no look-ahead. `ranks` (name → weighted z-score of `ta` columns), across the run's symbols read as `<name>` (1 = best) and `<name>_pct`, or with `over: <group alias>` across every series of that group read as `<alias>.<name>`. `events` (name → `nse_results` or a `{SYMBOL: [timestamps]}` file), read as `<name>_age` / `<name>_ret` / `<name>_volx` from each event's reaction session |
 | `rotation` | generate | `run_backtest` (via `compute/rotation.py`); the live screen refuses it | `{rank, every, top_k, benchmark?}`: one equal-weight book of the `top_k` best-ranked symbols whose optional `entry.signal` holds, rebalanced every `every` sessions. No `exit` block and no R; judged on return and drawdown against `benchmark` (an `inputs.series` alias) |
 | `entry`/`exit`/`sizing` | generate | `run_strategy_screen`, `run_backtest` (both via `compute/strategy.py`) | `entry.signal` (required machine trigger); `exit`: stop (auto-floored at max(0.5·ATR, 1% price)) / target (`measured_move`\|`min_rrr`\|`trailing`\|`signal`\|`none`) / min_rrr (at least 1.5) / time_stop / **`trail_atr`** (ATR trailing stop) / **`exit_signal`** (close-on-condition, entry grammar); %-risk |
 | `expectancy_assumptions` | **`run_backtest`** results, written back by strategy-manager | strategy-manager validate, `select_strategy` | `{win_rate, expectancy_R, profit_factor, n_trades, validated_by}`. strategy-manager applies the activation gate — `active` only on `expectancy_R > 0.2` over ≥~30 trades; `select_strategy` ranks on `expectancy_R` |
