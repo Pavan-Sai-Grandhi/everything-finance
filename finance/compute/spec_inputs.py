@@ -192,7 +192,9 @@ def cross_rank(frames, score):
     column, the z-scores summed by weight, and ranked: 1 is the highest score, pct is the
     rank over the count ranked that day. Others are unranked (NaN) that day.
     """
-    panels = {column: pd.DataFrame({key: ta.feature_series(frame, column) for key, frame in frames.items()})
+    # Panel columns are positions: pandas reads tuple keys (member baskets) as MultiIndex
+    # levels, and tuples of unequal length then stop naming one column each.
+    panels = {column: pd.DataFrame({i: ta.feature_series(frame, column) for i, frame in enumerate(frames.values())})
               for column, _ in score}
     valid = None
     for panel in panels.values():
@@ -207,8 +209,8 @@ def cross_rank(frames, score):
         total = weight * z if total is None else total + weight * z
     rank = total.rank(axis=1, ascending=False, method="min")
     pct = rank.div(rank.notna().sum(axis=1), axis=0)
-    return {key: pd.DataFrame({"rank": rank[key], "pct": pct[key]}).reindex(frame.index)
-            for key, frame in frames.items()}
+    return {key: pd.DataFrame({"rank": rank[i], "pct": pct[i]}).reindex(frame.index)
+            for i, (key, frame) in enumerate(frames.items())}
 
 
 def default_series_loader(ticker, years):
