@@ -110,7 +110,7 @@ def test_ranks_over_baskets_of_different_sizes():
     groups = {"A": "rising", "B": "rising", "C": "rising",
               "D": "falling", "E": "falling", "F": "falling", "G": "falling"}
     frames = {s: fixtures.trend_frame("up" if g == "rising" else "down") for s, g in groups.items()}
-    spec = {**fixtures.BACKTEST_SPEC, "entry": {"signal": ["ind.strength == 1"]},
+    spec = {**fixtures.BACKTEST_SPEC, "entry": {"signal": ["ind.strength <= 1"]},
             "inputs": {"groups": {"ind": {"map": groups, "series": "member_baskets"}},
                        "ranks": {"strength": {"over": "ind", "score": [{"column": "roc126"}]}}}}
     extras, gaps = spec_inputs.build(
