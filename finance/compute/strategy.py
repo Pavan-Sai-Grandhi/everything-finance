@@ -434,7 +434,7 @@ def build_bt_strategy(spec, capital, risk_pct=None):
                     hi = float(max(self.data.High[-(held + 1):]))
                     new_sl = hi - trail_atr * float(self.data.atr14[-1])
                     if (tr.sl is None or new_sl > tr.sl) and new_sl < float(self.data.Close[-1]):
-                        tr.sl = new_sl
+                        tr.sl = tr.tag["stop"] = new_sl
             if self.position or not bool(self.data.entry_signal[-1]):
                 return
             # stop from the spec, resolved on the signal bar (matches live)
@@ -468,6 +468,8 @@ def build_bt_strategy(spec, capital, risk_pct=None):
                 return
             # Preserve the original stop through trailing/closing. Realized R uses
             # the actual next-open fill, which can differ from this sizing proxy.
-            self.buy(size=qty, sl=stop, tp=target, tag={"initial_stop": stop})
+            # `stop` follows the trail: Backtesting.py blanks a trade's SL when the open
+            # gaps through it, so the closed trade alone cannot say which stop it broke.
+            self.buy(size=qty, sl=stop, tp=target, tag={"initial_stop": stop, "stop": stop})
 
     return SpecStrategy

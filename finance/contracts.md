@@ -434,10 +434,10 @@ and `equity_path`, named by content hash, so a rerun with different results writ
 returns the metrics with a gap.
 
 The JSON holds config, summary, buy-and-hold comparison, caveats and gaps. The trades CSV holds fill and exit
-prices, `initial_stop`, final `sl` and `target`, quantity, net P&L, R and dates. **R is measured from the actual
-fill to the original stop**, not from the signal close; with no positive initial risk, R is null. Per-year
-figures (`by_year_pnl`, `by_year_expectancy_R`) group by exit year, and the current year is marked partial.
-With no trades, means and profit factor are null.
+prices, `initial_stop`, `sl` (the stop in force at the exit) and `target`, quantity, net P&L, R and dates.
+**R is measured from the actual fill to the original stop**, not from the signal close; with no positive
+initial risk, R is null. Per-year figures (`by_year_pnl`, `by_year_expectancy_R`) group by exit year, and the
+current year is marked partial. With no trades, means and profit factor are null.
 
 The equity CSV has one column per symbol, each an independent account. `return_on_capital_pct` divides total
 account gains by `capital_per_symbol × symbols_tested`, counting accounts that never traded. Symbols that

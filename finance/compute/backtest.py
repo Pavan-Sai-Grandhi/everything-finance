@@ -64,19 +64,18 @@ def run_symbol(df, spec, symbol, capital, risk_pct, extra=None):
         stats = bt.run()
     trades = []
     for _, t in stats["_trades"].iterrows():
-        tag = t.get("Tag")
-        initial_stop = spine.f(tag.get("initial_stop")) if isinstance(tag, dict) else None
+        initial_stop, stop = t["Tag"]["initial_stop"], t["Tag"]["stop"]
         actual_entry = float(t["EntryPrice"])
         size = abs(float(t["Size"]))
-        risk = actual_entry - initial_stop if initial_stop is not None else None
+        risk = actual_entry - initial_stop
         pnl = float(t["PnL"])
-        r = spine.f(pnl / (risk * size)) if risk is not None and risk > 0 and size > 0 else None
-        exit_reason = _exit_reason(t, time_stop)
+        r = spine.f(pnl / (risk * size)) if risk > 0 and size > 0 else None
+        exit_reason = _exit_reason(t, stop, time_stop)
         trades.append({
             "symbol": symbol, "strategy": spec.get("name"),
             "entry_date": str(pd.Timestamp(t["EntryTime"]).date()),
             "entry": actual_entry, "initial_stop": initial_stop,
-            "sl": float(t["SL"]) if not pd.isna(t.get("SL")) else None,
+            "sl": stop,
             "target": float(t["TP"]) if not pd.isna(t.get("TP")) else None,
             "qty": int(size),
             "exit_date": str(pd.Timestamp(t["ExitTime"]).date()),
@@ -88,14 +87,14 @@ def run_symbol(df, spec, symbol, capital, risk_pct, extra=None):
             "open_trades": len(stats["_strategy"].trades)}
 
 
-def _exit_reason(t, time_stop=None):
+def _exit_reason(t, stop, time_stop=None):
     """Label why a trade closed: SL (incl. a trailed stop — which can be a *win*),
     TARGET, TIME (held to the time-stop), or SIGNAL/OTHER (a discretionary
     exit_signal close). Distinguishing TIME from SIGNAL matters because
     strategy-manager's optimize step reads the exit mix as its diagnostic."""
     ex = float(t["ExitPrice"])
     # Long-only engine: an open gapping through a level fills beyond it, not at it.
-    if not pd.isna(t.get("SL")) and ex <= float(t["SL"]) + 1e-6:
+    if ex <= stop + 1e-6:
         return "SL"
     if not pd.isna(t.get("TP")) and ex >= float(t["TP"]) - 1e-6:
         return "TARGET"

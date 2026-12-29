@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for the backtest engine. No network — OHLCV is synthetic."""
+"""Offline tests for the backtest engine. No network: OHLCV is synthetic or a saved Yahoo reading."""
 import json
 import os
 import shutil
@@ -106,32 +106,77 @@ def test_summarize_partial_year():
 
 
 def test_exit_reason():
-    check("stop hit", backtest._exit_reason(
-        {"ExitPrice": 95.0, "SL": 95.0, "TP": 120.0}) == "SL")
-    check("target hit", backtest._exit_reason(
-        {"ExitPrice": 120.0, "SL": 95.0, "TP": 120.0}) == "TARGET")
-    check("neither -> signal", backtest._exit_reason(
-        {"ExitPrice": 108.0, "SL": 95.0, "TP": 120.0}) == "SIGNAL/OTHER")
+    check("stop hit", backtest._exit_reason({"ExitPrice": 95.0, "TP": 120.0}, 95.0) == "SL")
+    check("target hit", backtest._exit_reason({"ExitPrice": 120.0, "TP": 120.0}, 95.0) == "TARGET")
+    check("neither -> signal", backtest._exit_reason({"ExitPrice": 108.0, "TP": 120.0}, 95.0) == "SIGNAL/OTHER")
     check("float noise still counts as a stop", backtest._exit_reason(
-        {"ExitPrice": 95.0000000001, "SL": 95.0, "TP": 120.0}) == "SL")
+        {"ExitPrice": 95.0000000001, "TP": 120.0}, 95.0) == "SL")
     check("trailed stop above entry is still SL", backtest._exit_reason(
-        {"ExitPrice": 130.0, "SL": 130.0, "TP": 200.0}) == "SL")
+        {"ExitPrice": 130.0, "TP": 200.0}, 130.0) == "SL")
     check("time stop at the limit", backtest._exit_reason(
-        {"ExitPrice": 108.0, "SL": 95.0, "TP": 120.0, "EntryBar": 10, "ExitBar": 25},
-        time_stop=15) == "TIME")
+        {"ExitPrice": 108.0, "TP": 120.0, "EntryBar": 10, "ExitBar": 25}, 95.0, time_stop=15) == "TIME")
     check("held short of the limit is not TIME", backtest._exit_reason(
-        {"ExitPrice": 108.0, "SL": 95.0, "TP": 120.0, "EntryBar": 10, "ExitBar": 24},
-        time_stop=15) == "SIGNAL/OTHER")
+        {"ExitPrice": 108.0, "TP": 120.0, "EntryBar": 10, "ExitBar": 24}, 95.0, time_stop=15) == "SIGNAL/OTHER")
     check("stop takes precedence over time", backtest._exit_reason(
-        {"ExitPrice": 95.0, "SL": 95.0, "TP": 120.0, "EntryBar": 10, "ExitBar": 30},
-        time_stop=15) == "SL")
-    check("a stop gapped through at the open is still SL", backtest._exit_reason(
-        {"ExitPrice": 91.0, "SL": 95.0, "TP": 120.0, "EntryBar": 10, "ExitBar": 30},
-        time_stop=15) == "SL")
+        {"ExitPrice": 95.0, "TP": 120.0, "EntryBar": 10, "ExitBar": 30}, 95.0, time_stop=15) == "SL")
+    check("a stop gapped through after the time limit is still SL", backtest._exit_reason(
+        {"ExitPrice": 91.0, "TP": 120.0, "EntryBar": 10, "ExitBar": 30}, 95.0, time_stop=15) == "SL")
     check("a target gapped through at the open is still TARGET", backtest._exit_reason(
-        {"ExitPrice": 125.0, "SL": 95.0, "TP": 120.0}) == "TARGET")
-    check("missing SL/TP degrades, never raises", backtest._exit_reason(
-        {"ExitPrice": 108.0, "SL": float("nan"), "TP": float("nan")}) == "SIGNAL/OTHER")
+        {"ExitPrice": 125.0, "TP": 120.0}, 95.0) == "TARGET")
+    check("a trade with no target degrades, never raises", backtest._exit_reason(
+        {"ExitPrice": 108.0, "TP": float("nan")}, 95.0) == "SIGNAL/OTHER")
+
+
+# TCS daily bars from Yahoo, downloaded on 2026-12-30: (date, open, high, low, close, volume).
+# It opened at 3650 on 22 Feb 2022, below the 3690 low of the ten sessions before the
+# 16 Feb entry.
+TCS_GAP = [
+    ('2022-01-18', 4033.95, 4041.7, 3980.0, 3990.6, 2389041),
+    ('2022-01-19', 4012.0, 4012.0, 3910.5, 3914.65, 3102539),
+    ('2022-01-20', 3910.0, 3920.0, 3811.0, 3826.55, 6176776),
+    ('2022-01-21', 3807.0, 3851.55, 3771.1, 3833.5, 3112358),
+    ('2022-01-24', 3840.0, 3849.65, 3740.1, 3771.35, 3258414),
+    ('2022-01-25', 3769.5, 3809.4, 3722.2, 3769.9, 3330501),
+    ('2022-01-27', 3731.0, 3733.4, 3625.1, 3649.25, 5718297),
+    ('2022-01-28', 3646.0, 3729.8, 3646.0, 3690.05, 3143862),
+    ('2022-01-31', 3749.0, 3758.0, 3721.4, 3736.25, 2739393),
+    ('2022-02-01', 3770.0, 3808.0, 3736.4, 3800.65, 2105169),
+    ('2022-02-02', 3827.9, 3864.0, 3800.65, 3856.2, 1984212),
+    ('2022-02-03', 3851.0, 3882.5, 3816.05, 3824.6, 1960538),
+    ('2022-02-04', 3815.3, 3824.7, 3769.0, 3814.9, 2307366),
+    ('2022-02-07', 3791.0, 3831.8, 3756.15, 3779.0, 1919149),
+    ('2022-02-08', 3791.55, 3799.7, 3721.0, 3743.45, 2946443),
+    ('2022-02-09', 3750.0, 3777.95, 3746.1, 3760.55, 1638721),
+    ('2022-02-10', 3789.8, 3789.8, 3758.0, 3770.35, 2112459),
+    ('2022-02-11', 3752.5, 3752.5, 3690.0, 3694.95, 3851488),
+    ('2022-02-14', 3724.0, 3793.25, 3710.0, 3733.75, 5951745),
+    ('2022-02-15', 3786.0, 3835.0, 3748.0, 3817.8, 3931683),
+    ('2022-02-16', 3844.0, 3854.1, 3806.0, 3813.1, 3256906),
+    ('2022-02-17', 3825.0, 3835.0, 3779.0, 3784.2, 3134372),
+    ('2022-02-18', 3769.0, 3815.95, 3757.6, 3793.9, 3688883),
+    ('2022-02-21', 3810.0, 3827.8, 3705.55, 3719.4, 7465922),
+    ('2022-02-22', 3650.0, 3667.9, 3570.0, 3586.4, 5408531),
+]
+
+
+def test_an_open_below_the_stop_is_a_stop_exit():
+    # Intent: a trade that opens below its stop is labelled a stop exit and names that stop.
+    df = pd.DataFrame([r[1:] for r in TCS_GAP], index=pd.to_datetime([r[0] for r in TCS_GAP]),
+                      columns=["Open", "High", "Low", "Close", "Volume"])
+
+    def last_trade(**exit_rules):
+        spec = {"name": "gap", "entry": {"signal": ["Close > hh5"]}, "sizing": {"risk_per_trade_pct": 1.0},
+                "exit": {"stop": "recent_swing_low", **exit_rules}}
+        return backtest.run_symbol(df, spec, "TCS", 500000, 1.0)["trades"][-1]
+
+    t = last_trade(target="min_rrr", min_rrr=3)
+    check("the gapped trade closes at the open", t["exit_date"] == "2022-02-22" and t["exit"] == 3650.0, t)
+    check("it is labelled SL and keeps the stop it broke", t["reason"] == "SL" and t["sl"] == 3690.0, t)
+    t = last_trade(target="trailing", trail_atr=2)
+    # The session before traded down to 3705.55 without hitting the stop.
+    check("a trailed stop is recorded where it had moved to",
+          t["reason"] == "SL" and t["exit"] == 3650.0 and t["initial_stop"] == 3690.0
+          and 3690.0 < t["sl"] < 3705.55, t)
 
 
 def test_load_ohlcv_source_contract():
