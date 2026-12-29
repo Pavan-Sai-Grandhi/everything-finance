@@ -170,7 +170,7 @@ Consumers: `get_quote` / `get_history` / `run_technical_screen`, plus `compute/{
 and `sources/market.py`. Two truths kept separate: the **TradingView scanner** (public India scan, **no auth**)
 is live/screening truth; **yfinance** is EOD-history truth. Envelope forms:
 - `quote(symbol)` → `data:{symbol, date, name, close, change, change_abs, volume, market_cap_basic, exchange}`.
-- `history(symbol, period="1y", adjusted=False)` → `data:{symbol, period, adjusted, bars, as_of, bars_dropped_invalid, candles:[{date,open,high,low,close,volume}]}`. Index tickers (`^NSEI`, `^CNXIT`) pass through, equities get `.NS`; `adjusted=False` keeps the raw close for reconcile, warmup callers pass `adjusted=True`.
+- `history(symbol, period="1y", adjusted=False)` → `data:{symbol, period, adjusted, bars, as_of, bars_dropped_invalid, candles:[{date,open,high,low,close,volume}]}`. Index tickers (`^NSEI`, `^CNXIT`) pass through, equities get `.NS`; prices are split-adjusted either way. `adjusted=True` also adjusts for dividends, with one factor for every session between two dividends so that equal prices stay equal; warmup callers pass it, and reconcile keeps the raw close.
 - `history_df(symbol, period="1y", adjusted=True)` → `(pandas OHLCV frame, gaps)` — fed straight to `ta.add_indicators`.
 - `screen(filters, columns=None, limit=50)` → `data:{filters, count, candidates:[…], rows:[…]}`.
 - `reconcile(symbol, tolerance=0.01)` → `data:{symbol, tv_close, yf_close, divergence_pct, tolerance, agree}`; a divergence beyond tolerance is a `gap`.

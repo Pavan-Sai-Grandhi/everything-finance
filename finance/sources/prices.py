@@ -183,15 +183,37 @@ def screen(filters, columns=None, limit=50):
     return _envelope(bool(rows), "TradingView", data, list(dict.fromkeys(gaps)))
 
 
-def _df_to_candles(df):
-    """A yfinance OHLCV frame -> a list of candle dicts.
-    Flattens the MultiIndex columns yfinance returns for a single-ticker download."""
+# A change in the adjustment factor smaller than this is Yahoo's rounding, not a dividend.
+# Over 13 NSE stocks and 7 years rounding stayed under 7e-7 and the smallest dividend moved the
+# factor by 2e-5 (3 rupees on a 1.5 lakh rupee share).
+_FACTOR_NOISE = 5e-6
+
+
+def _dividend_adjusted(df):
+    """Unadjusted yfinance OHLC scaled to its dividend-adjusted close.
+
+    Yahoo rounds each day's Adj Close on its own, so Adj Close / Close wobbles between
+    dividends and a close equal to an earlier high lands above or below it. The factor is
+    held at its median between dividends, so equal prices stay equal.
+    """
+    factor = df["Adj Close"] / df["Close"]
+    step = (factor / factor.ffill().shift(1) - 1).abs()
+    held = factor.groupby((step > _FACTOR_NOISE).cumsum().to_numpy()).transform("median")
+    prices = df[["Open", "High", "Low", "Close"]].mul(held.where(factor.notna()), axis=0)
+    return prices.assign(Volume=df["Volume"])
+
+
+def _df_to_candles(df, adjusted=False):
+    """An unadjusted yfinance OHLCV frame -> a list of candle dicts, dividend-adjusted on
+    request. Flattens the MultiIndex columns yfinance returns for a single-ticker download."""
     if df is None or len(df) == 0:
         return []
     cols = getattr(df, "columns", None)
     if cols is not None and getattr(cols, "nlevels", 1) > 1:
         df = df.copy()
         df.columns = [c[0] for c in cols]
+    if adjusted:
+        df = _dividend_adjusted(df)
     out = []
     for idx, row in df.iterrows():
         d = idx.date().isoformat() if hasattr(idx, "date") else str(idx)[:10]
@@ -253,9 +275,9 @@ def yf_ticker(sym):
 def history(symbol, period="1y", fresh=False, adjusted=False):
     """EOD OHLCV history via yfinance — the backtest/reconcile truth.
 
-    `adjusted` toggles split/bonus adjustment: reconcile wants the raw close (default) to
-    match the live TV bar; warmup callers want `adjusted=True` to share the backtest's
-    adjusted series."""
+    `adjusted` toggles dividend adjustment (Yahoo's prices are split-adjusted either way):
+    reconcile wants the raw close (default) to match the live TV bar; warmup callers want
+    `adjusted=True` to share the backtest's adjusted series."""
     sym = _norm(symbol)
     yf_t = yf_ticker(sym)
     cache_file = _cache_path("history", sym, period, adjusted)
@@ -278,13 +300,13 @@ def history(symbol, period="1y", fresh=False, adjusted=False):
                          [f"yfinance unavailable: {exc}"])
     try:
         df = yf.download(yf_t, period=period, interval="1d",
-                         progress=False, auto_adjust=adjusted)
+                         progress=False, auto_adjust=False)
     except Exception as exc:  # noqa: BLE001
         return _envelope(False, "yfinance", {"symbol": sym, "period": period, "candles": []},
                          [f"yfinance download failed for {yf_t}: {exc}"])
     try:
-        candles, dropped, gaps = _validate_candles(_df_to_candles(df))
-    except (ValueError, TypeError, AttributeError) as exc:
+        candles, dropped, gaps = _validate_candles(_df_to_candles(df, adjusted))
+    except (ValueError, TypeError, AttributeError, KeyError) as exc:
         return _envelope(False, "yfinance", {"symbol":sym, "period":period, "candles":[]},
                          [f"yfinance malformed OHLCV response: {exc}"])
     data = {"symbol": sym, "period": period, "adjusted": adjusted,
