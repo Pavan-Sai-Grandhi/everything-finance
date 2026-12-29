@@ -159,20 +159,32 @@ TCS_GAP = [
 ]
 
 
-def test_an_open_below_the_stop_is_a_stop_exit():
-    # Intent: a trade that opens below its stop is labelled a stop exit and names that stop.
+def tcs_gap_trades(factor=1.0, **exit_rules):
+    """Trades of a five-day breakout on TCS_GAP, its prices scaled by a dividend factor."""
     df = pd.DataFrame([r[1:] for r in TCS_GAP], index=pd.to_datetime([r[0] for r in TCS_GAP]),
                       columns=["Open", "High", "Low", "Close", "Volume"])
+    df[["Open", "High", "Low", "Close"]] *= factor
+    spec = {"name": "gap", "entry": {"signal": ["Close > hh5"]}, "sizing": {"risk_per_trade_pct": 1.0},
+            "exit": {"stop": "recent_swing_low", **exit_rules}}
+    return backtest.run_symbol(df, spec, "TCS", 500000, 1.0)["trades"]
 
-    def last_trade(**exit_rules):
-        spec = {"name": "gap", "entry": {"signal": ["Close > hh5"]}, "sizing": {"risk_per_trade_pct": 1.0},
-                "exit": {"stop": "recent_swing_low", **exit_rules}}
-        return backtest.run_symbol(df, spec, "TCS", 500000, 1.0)["trades"][-1]
 
-    t = last_trade(target="min_rrr", min_rrr=3)
+def test_dividend_adjustment_does_not_skip_an_entry():
+    # Intent: rounding in dividend-adjusted prices must not change which signals are traded.
+    # 0.867284 is TCS's adjustment factor in February 2022. The signal closes at 3817.8 over
+    # a 3690 stop, so a target of 2.5 times the risk is 4137.3 unadjusted.
+    trades = tcs_gap_trades(0.867284, target="min_rrr", min_rrr=2.5)
+    check("the 16 Feb entry is taken with its target at the minimum reward",
+          [t["entry_date"] for t in trades] == ["2022-02-16"]
+          and approx(trades[0]["target"], 4137.3 * 0.867284), trades)
+
+
+def test_an_open_below_the_stop_is_a_stop_exit():
+    # Intent: a trade that opens below its stop is labelled a stop exit and names that stop.
+    t = tcs_gap_trades(target="min_rrr", min_rrr=3)[-1]
     check("the gapped trade closes at the open", t["exit_date"] == "2022-02-22" and t["exit"] == 3650.0, t)
     check("it is labelled SL and keeps the stop it broke", t["reason"] == "SL" and t["sl"] == 3690.0, t)
-    t = last_trade(target="trailing", trail_atr=2)
+    t = tcs_gap_trades(target="trailing", trail_atr=2)[-1]
     # The session before traded down to 3705.55 without hitting the stop.
     check("a trailed stop is recorded where it had moved to",
           t["reason"] == "SL" and t["exit"] == 3650.0 and t["initial_stop"] == 3690.0

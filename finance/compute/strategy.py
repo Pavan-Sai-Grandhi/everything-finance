@@ -458,10 +458,10 @@ def build_bt_strategy(spec, capital, risk_pct=None):
             if not no_target:
                 if measured:
                     target = entry + float(self.data.hh20[-1] - self.data.ll20[-1])
-                else:
+                    if (target - entry) / risk < min_rrr:
+                        return
+                else:   # at the minimum by construction; dividing back can round it below
                     target = entry + min_rrr * risk
-                if (target - entry) / risk < min_rrr:
-                    return
             qty = int((capital * rpct / 100) / risk)
             qty = min(qty, int(self.equity * 0.95 / entry))   # never over-commit cash
             if qty < 1:
