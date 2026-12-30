@@ -2,6 +2,7 @@
 strategy spec over price history."""
 from __future__ import annotations
 
+from finance import breaks as _breaks
 from finance.compute import backtest as _backtest
 from finance.compute import context as _context
 from finance.compute import screen as _screen
@@ -37,8 +38,9 @@ def get_quote(symbol: str, fresh: bool = False) -> dict:
     description="End-of-day OHLCV candles for one NSE symbol from Yahoo Finance — the "
                 "price series every indicator, backtest and signal in the plugin is "
                 "computed from. period: 1mo|3mo|6mo|1y|2y|5y|10y|max. `breaks` lists the sessions "
-                "whose price is not comparable with the close before (a demerger, or a bonus or "
-                "split Yahoo has not applied there); compare nothing across one."
+                "whose price is not comparable with the close before (a demerger, a bonus or "
+                "split Yahoo has not applied there, or any opening gap over "
+                f"{_breaks.MAX_GAP:.0%}, which a real move can make); compare nothing across one."
 )
 def get_history(symbol: str, period: str = "1y", adjusted: bool = False,
                 fresh: bool = False, keep: int = 5) -> dict:
