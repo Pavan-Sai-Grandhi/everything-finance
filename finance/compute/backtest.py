@@ -128,12 +128,18 @@ def _exit_reason(t, stop, time_stop=None):
     return "SIGNAL/OTHER"
 
 
-def buy_and_hold(df):
-    """Return and drawdown of holding throughout; the move into a price break counts as none."""
+def _held_close(df):
+    """Closes as a holder's value: the move into a price break counts as none."""
     close = df["Close"]
-    if breaks.COLUMN in df:
-        moves = (close / close.shift(1)).mask(df[breaks.COLUMN].eq(True), 1.0).fillna(1.0)
-        close = close.iloc[0] * moves.cumprod()
+    if breaks.COLUMN not in df:
+        return close
+    moves = (close / close.shift(1)).mask(df[breaks.COLUMN].eq(True), 1.0).fillna(1.0)
+    return close.iloc[0] * moves.cumprod()
+
+
+def buy_and_hold(df):
+    """Return and drawdown of holding throughout."""
+    close = _held_close(df)
     ret = float(close.iloc[-1] / close.iloc[0] - 1)
     peak = close.cummax()
     mdd = float(((close - peak) / peak).min())
@@ -225,7 +231,7 @@ def run_rotation(doc, spec, symbols, frames, extras, years, capital, out, gaps):
         except Exception as exc:  # noqa: BLE001
             bench, bench_gaps = None, [str(exc)]
         gaps.extend(f"benchmark {ticker}: {gap}" for gap in bench_gaps)
-        benchmark = bench["Close"] if bench is not None and len(bench) else None
+        benchmark = _held_close(bench) if bench is not None and len(bench) else None
         if benchmark is None:
             gaps.append(f"benchmark {ticker}: no history; book shown without it")
     try:

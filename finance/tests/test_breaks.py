@@ -273,6 +273,21 @@ def test_backtest_run_names_the_position_it_cut():
           env["gaps"])
 
 
+def test_rotation_benchmark_counts_no_move_into_a_break():
+    spec_text = ("name: rot\ninputs:\n  series: {bm: TRENT}\n"
+                 "  ranks: {mom: {score: [{column: roc6, weight: 1}]}}\n"
+                 "rotation: {rank: mom, every: 100, top_k: 1, benchmark: bm}\n")
+    with market(), tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "rot.yml")
+        with open(path, "w", encoding="utf-8") as stream:
+            stream.write(spec_text)
+        env = backtest.run(path, ["TRENT"], out=os.path.join(folder, "report"))
+    bench = env["data"]["summary"].get("benchmark")
+    # From the first ranked session, 16 Dec: (4272.686523 / 4102.637695) * (2519.943115 / 2860.706055) - 1.
+    check("the benchmark does not fall with the restated price",
+          bench is not None and bench["total_return_pct"] == -8.3, (bench, env["gaps"]))
+
+
 def test_rotation_neither_holds_nor_buys_across_a_break():
     def book(since):
         spec = {"name": "rot", "inputs": {"ranks": {"mom": {"score": [{"column": "roc6", "weight": 1}]}}},
