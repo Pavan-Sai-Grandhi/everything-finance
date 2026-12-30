@@ -398,6 +398,23 @@ def test_a_ratio_stops_at_a_jump_nothing_explains():
     check("that jump stays a break", _days(env) == ["2017-12-06"], env["data"]["breaks"])
 
 
+def test_bars_already_adjusted_are_not_restated_again():
+    # CONCOR's real bars in the shape Yahoo left NBIFIN's in December 2017: every session before the
+    # last one of 2024 already on the new share basis (times 0.8), that one not. No listed stock has
+    # this shape at 1:4, so it is laid over real readings. The step into the left bar is 25%, not over.
+    rows = [(day, *(round(price * 0.8, 6) for price in values[:-1]), round(values[-1] / 0.8))
+            if day < "2024-12-31" else (day, *values) for day, *values in YAHOO["CONCOR"]]
+    with market(bars={"CONCOR": rows}):
+        env = prices.history("CONCOR", adjusted=True)
+    # 754.573364 * 0.8 once, not twice; 762.997375 * 0.8 for the bar Yahoo left.
+    check("the adjusted bars are left alone and the left one is restated",
+          approx(_bar(env, "2024-12-30")["close"], 603.659) and approx(_bar(env, "2024-12-31")["close"], 610.398),
+          (_bar(env, "2024-12-30"), _bar(env, "2024-12-31")))
+    check("the step into the left bar is a break the ratio reaches back to",
+          _days(env) == ["2024-12-31"] and [row["since"] for row in env["data"]["restated"]] == ["2024-12-31"],
+          (env["data"]["breaks"], env["data"]["restated"]))
+
+
 def test_the_engine_reads_through_a_restated_bonus():
     spec = {"name": "hold", "entry": {"signal": ["Close > 0"]},
             "exit": {"stop": "recent_swing_low", "target": "min_rrr", "min_rrr": 3, "time_stop_sessions": 100},

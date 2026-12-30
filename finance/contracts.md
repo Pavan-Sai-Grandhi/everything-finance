@@ -194,9 +194,10 @@ symbol, period and adjustment.
 it, on which `gap_pct` is the opening gap and `action` the NSE corporate action that explains it, or null. It is
 one of: an opening gap over 25%; over 5% on a demerger or scheme ex-date; over 4% and within 4% of a bonus or
 split's ratio, on its ex-date or the first session of the ex-date's year (Yahoo applies some from 1 January, for
-one ex-date or several of the year's at once). Each is also a gap. Only NSE stocks are checked, the
-corporate-action list is read only when some gap exceeds 4%, and without it the gap says the smaller events are
-not checked and nothing is restated.
+one ex-date or several of the year's at once); or, in the five sessions before a restated jump, a gap that undoes
+that jump's ratio within 4%, whatever its size, where the source left bars unadjusted among adjusted ones. Each
+is also a gap. Only NSE stocks are checked, the corporate-action list is read only when some gap exceeds 4%,
+and without it the gap says the smaller events are not checked and nothing is restated.
 
 With `adjusted=True`, a session explained by a ratio that moves the price 15% or more, on ex-dates with no
 demerger or scheme, is restated: every earlier bar's prices are multiplied by `factor` and its volume divided by

@@ -26,6 +26,8 @@ ACTION_TOLERANCE = 0.04  # how closely that gap must match the action's factor
 # A wrong restatement rewrites every earlier price, so the ratio must move the price further
 # than a real opening gap plausibly does; a smaller one is only cut.
 RESTATE_GAP = 0.15
+# How far before a restated jump to look for bars Yahoo left unadjusted among adjusted ones.
+LEFT_SESSIONS = 5
 
 
 def _first_session(dates, day):
@@ -113,6 +115,12 @@ def find(candles, load_actions):
             found.setdefault(i, None)
     restates = {i: ratio for i, (ratio, _) in ratios.items()
                 if i not in demerged and abs(1 - ratio) >= RESTATE_GAP}
+    # The gap into a left-over bar undoes the ratio, however small: what precedes it is already
+    # adjusted and must not be restated again.
+    for i, ratio in restates.items():
+        for j in range(max(1, i - LEFT_SESSIONS), i):
+            if abs((1 + moves[j]) * ratio - 1) < ACTION_TOLERANCE:
+                found.setdefault(j, None)
     # A jump nothing explains leaves the share basis of the bars before it unknown.
     out, unexplained = [], None
     for i in sorted(found):
