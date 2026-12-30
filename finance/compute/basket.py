@@ -12,7 +12,8 @@ Any other reference is an exchange symbol and goes to `prices.history_df`.
 The index is equal-weight, rebalanced daily: each session's change is the mean of the
 members' close-to-close changes, so it uses no information after that session. Open, high and
 low are the members' mean ratios to their prior close, applied to the prior index level; volume
-is the members' traded value. A session with fewer than MIN_MEMBERS priced members is left out.
+is the members' traded value. A member's move into a price break (`breaks.py`) is left out of
+that session's mean. A session with fewer than MIN_MEMBERS priced members is left out.
 Cap weighting would need each member's dated share count, which no source serves, so the
 basket does not offer it. Members are today's list, so a basket carries survivorship bias.
 
@@ -27,6 +28,7 @@ from __future__ import annotations
 import os
 import re
 
+from finance import breaks
 from finance import paths
 from finance.compute import ta
 
@@ -109,7 +111,9 @@ def build(members, period="1y", loader=None):
         return None, gaps + [f"basket: {len(frames)} members priced, fewer than {MIN_MEMBERS}"]
     panel = {col: pd.DataFrame({s: f[col] for s, f in frames.items()}) for col in ("Open", "High", "Low", "Close", "Volume")}
     prior = panel["Close"].shift(1)
-    ratios = {col: panel[col] / prior for col in ("Open", "High", "Low", "Close")}
+    broken = pd.DataFrame({s: f.get(breaks.COLUMN, pd.Series(False, index=f.index))
+                           for s, f in frames.items()}).eq(True)
+    ratios = {col: (panel[col] / prior).mask(broken) for col in ("Open", "High", "Low", "Close")}
     counted = ratios["Close"].notna().sum(axis=1)
     keep = counted >= MIN_MEMBERS
     mean = {col: ratios[col].where(ratios["Close"].notna()).mean(axis=1)[keep] for col in ratios}

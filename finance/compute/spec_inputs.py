@@ -36,6 +36,7 @@ import math
 import re
 from datetime import time
 
+from finance import breaks
 from finance.compute import ta
 
 pd = ta.pd
@@ -275,12 +276,18 @@ def event_columns(frame, stamps, name):
     marks.iloc[positions] = positions
     latest = marks.ffill()
     order = pd.Series(range(len(frame)), index=frame.index, dtype=float)
-    ret = 100.0 * frame["Close"].pct_change()
-    volx = frame["Volume"] / frame["Volume"].shift(1).rolling(20).mean()
+    ret = breaks.per_segment(frame, lambda part: 100.0 * part["Close"].pct_change())
+    volx = breaks.per_segment(frame, lambda part: part["Volume"] / part["Volume"].shift(1).rolling(20).mean())
     on_event = marks.notna()
+    events = on_event.cumsum()
+
+    def carried(values):
+        # Filled within one event only: a value a price break withholds is not the previous event's.
+        return values.where(on_event).groupby(events).ffill()
+
     return pd.DataFrame({f"{name}_age": order - latest,
-                         f"{name}_ret": ret.where(on_event).ffill().where(latest.notna()),
-                         f"{name}_volx": volx.where(on_event).ffill().where(latest.notna())},
+                         f"{name}_ret": carried(ret),
+                         f"{name}_volx": carried(volx)},
                         index=frame.index)
 
 

@@ -5,7 +5,8 @@ sessions, at the close, the symbols with a bar that day, a rank, and `entry.sign
 the spec has one) are sorted by `rotation.rank`; the best `top_k` become the target book. At
 the next session's open the book sells what left the target and resets every target to an
 equal share of equity, in whole shares, paying commission on each side. Empty slots stay in
-cash. Equity is marked at each close.
+cash. Equity is marked at each close. A symbol held into a price break (`breaks.py`) is sold
+at the close before it, and none is bought on the break session.
 
 Reached through: run_backtest, when the spec has a `rotation` block.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import math
 
+from finance import breaks
 from finance.compute import spec_inputs, strategy, ta
 
 pd = ta.pd
@@ -24,6 +26,7 @@ CAVEATS = [
     "fills at the next session's open in whole shares; a symbol with no bar that day is not bought, and its sale waits for its next bar",
     "commission per side covers charges and slippage; no tax, no impact cost",
     "no R-multiple: positions carry no stop, so judge the book on return and drawdown against the benchmark",
+    f"a symbol held into a price break (demerger, a bonus or split the price still shows, or any opening gap over {breaks.MAX_GAP:.0%}, which a real move can make) is sold at the close before it; what the holder received in its place is not modelled",
 ]
 
 
@@ -37,13 +40,15 @@ def simulate(frames, spec, extras, capital, commission):
     """({equity, trades, rebalances, open_positions}, gaps) for a rotation spec."""
     cfg = strategy.rotation_config(spec, spec_inputs.config(spec))
     gaps = []
-    eligible, ranks, opens, closes = {}, {}, {}, {}
+    eligible, ranks, opens, closes, broken = {}, {}, {}, {}, {}
     for sym, raw in frames.items():
         try:
             enriched = strategy.enrich(raw, spec, extras.get(sym))
             eligible[sym] = strategy.entry_signal_series(enriched, spec)
             ranks[sym] = enriched[cfg["rank"]]
             opens[sym], closes[sym] = raw["Open"], raw["Close"]
+            if breaks.COLUMN in raw:
+                broken[sym] = set(raw.index[raw[breaks.COLUMN].eq(True)])
         except Exception as exc:  # noqa: BLE001 — a symbol that cannot be read is a gap
             gaps.append(f"{sym}: cannot rank: {exc}")
     if not ranks:
@@ -58,6 +63,7 @@ def simulate(frames, spec, extras, capital, commission):
 
     cash, shares, spells, book = float(capital), {}, {}, []
     trades, equity, pending, rebalances, unfilled = [], {}, None, 0, 0
+    previous = None
 
     def close_spell(sym, day):
         spell = spells.pop(sym)
@@ -86,6 +92,11 @@ def simulate(frames, spec, extras, capital, commission):
     for day in calendar:
         day_open = opens.loc[day]
         tradeable = {sym for sym in day_open.index if math.isfinite(day_open[sym]) and day_open[sym] > 0}
+        cut = {sym for sym, days in broken.items() if day in days}
+        for sym in [s for s in shares if s in cut]:
+            trade(sym, -shares[sym], float(marks.loc[previous, sym]), previous)
+            gaps.append(f"{sym}: held into the {day.date()} price break; sold at the close before it")
+        tradeable -= cut
         if pending is not None:
             book = pending
         # A symbol that left the book sells at its first open since; one with no bar waits.
@@ -96,7 +107,8 @@ def simulate(frames, spec, extras, capital, commission):
                                for s, qty in shares.items())
             slot = value / cfg["top_k"]
             targets = [s for s in pending if s in tradeable]
-            unfilled += len(pending) - len(targets)
+            unfilled += len([s for s in pending if s not in tradeable and s not in cut])
+            gaps.extend(f"{s}: price break on the {day.date()} fill day; not bought" for s in pending if s in cut)
             for sym in sorted(targets, key=lambda s: shares.get(s, 0) * float(day_open[s]) - slot, reverse=True):
                 price = float(day_open[sym])
                 want = int(slot // (price * (1 + commission)))
@@ -111,6 +123,7 @@ def simulate(frames, spec, extras, capital, commission):
             pool = ranks.loc[day][eligible.loc[day] & ranks.loc[day].notna() & closes.loc[day].notna()]
             pending = list(pool.sort_values(kind="mergesort").index[:cfg["top_k"]])
             rebalances += 1
+        previous = day
     if unfilled:
         gaps.append(f"{unfilled} target slots had no open on the fill day and stayed in cash")
     # Before the first decision the book is idle warm-up; the record starts there.

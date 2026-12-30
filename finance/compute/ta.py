@@ -8,7 +8,8 @@ patterns stay pure-pandas and geometric.
 
 Input is a DataFrame with Open/High/Low/Close/Volume on a DatetimeIndex. Indicators return
 a Series aligned to it (NaN until the lookback fills); pattern functions return a boolean
-Series. Nothing mutates its input.
+Series. Nothing mutates its input. `feature_series`, `materialize` and `add_indicators` compute
+each side of a price break (`breaks.py`) on its own, so lookbacks refill after one.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import subprocess
 import sys
 
 
+from finance import breaks
 from finance.deps import need as _need, installation_lock
 
 
@@ -514,14 +516,18 @@ def feature_series(df, name):
     """Compute one feature column by name — a registered FEATURES entry or a
     parameterized indicator (ema100, rsi9, hh50, adx14, ema21_rising, ...).
     Returns a Series, or None if the name resolves to nothing."""
+    if not is_feature(name):
+        return None
+    return breaks.per_segment(df, lambda part: _feature(part, name))
+
+
+def _feature(df, name):
     if name in FEATURES:
         return FEATURES[name](df)
     m = _PARAM_RE.match(name)
-    if m:
-        kind, n, rising = m.group(1), int(m.group(2)), m.group(3)
-        s = _PARAM_BUILDERS[kind](df, n)
-        return slope_up(s, 5) if rising else s
-    return None
+    kind, n, rising = m.group(1), int(m.group(2)), m.group(3)
+    s = _PARAM_BUILDERS[kind](df, n)
+    return slope_up(s, 5) if rising else s
 
 
 def materialize(df, names):
@@ -541,6 +547,10 @@ def materialize(df, names):
 def add_indicators(df):
     """Attach the standard swing indicator set — the single source of truth for
     the column names every skill keys off. Patterns are on-demand via materialize."""
+    return breaks.per_segment(df, _standard_indicators)
+
+
+def _standard_indicators(df):
     df = df.copy()
     df["ema20"] = ema(df["Close"], 20)
     df["ema50"] = ema(df["Close"], 50)

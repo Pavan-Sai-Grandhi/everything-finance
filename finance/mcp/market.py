@@ -2,6 +2,7 @@
 strategy spec over price history."""
 from __future__ import annotations
 
+from finance import breaks as _breaks
 from finance.compute import backtest as _backtest
 from finance.compute import context as _context
 from finance.compute import screen as _screen
@@ -36,7 +37,10 @@ def get_quote(symbol: str, fresh: bool = False) -> dict:
 @SERVER.tool(
     description="End-of-day OHLCV candles for one NSE symbol from Yahoo Finance — the "
                 "price series every indicator, backtest and signal in the plugin is "
-                "computed from. period: 1mo|3mo|6mo|1y|2y|5y|10y|max."
+                "computed from. period: 1mo|3mo|6mo|1y|2y|5y|10y|max. `breaks` lists the sessions "
+                "whose price is not comparable with the close before (a demerger, a bonus or "
+                "split Yahoo has not applied there, or any opening gap over "
+                f"{_breaks.MAX_GAP:.0%}, which a real move can make); compare nothing across one."
 )
 def get_history(symbol: str, period: str = "1y", adjusted: bool = False,
                 fresh: bool = False, keep: int = 5) -> dict:
@@ -52,7 +56,7 @@ def get_history(symbol: str, period: str = "1y", adjusted: bool = False,
                 "20-day high/low, plus any `features` tokens (ema100, rsi9, hh50, nr7, stage150, "
                 "ext150, lh63). `symbol` may also be a synthetic index: basket:<name> "
                 "(state/baskets/<name>.yml) or industry:<NSE industry> (its Nifty 500 "
-                "members), equal-weight. "
+                "members), equal-weight. Indicators restart after a price break. "
                 "`patterns_latest` names the candlestick and signal patterns on the last "
                 "bar. Every bar's row is written to `rows_path`; `keep` rows come back "
                 "inline. `drop_last` excludes an unclosed final session."
@@ -206,7 +210,8 @@ def run_sector_screen(spec: str | None = None, top: int = 3, fresh: bool = False
                 "that never traded. A spec with a `rotation` block is instead one "
                 "equal-weight portfolio of the top-ranked symbols, rebalanced on schedule, "
                 "reported as CAGR and drawdown against its benchmark. The summary JSON "
-                "and trade/equity CSVs are at the returned paths. `symbols` accepts 'largecap20' for the 20-stock liquid "
+                "and trade/equity CSVs are at the returned paths. No trade or indicator crosses a "
+                "price break (get_history); the gaps name each one. `symbols` accepts 'largecap20' for the 20-stock liquid "
                 "large-cap basket. Historical validation only — never a live signal."
 )
 def run_backtest(spec: str, symbols: list | str, years: int = 5,

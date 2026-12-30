@@ -5,7 +5,8 @@ historical EOD from yfinance. `reconcile()` cross-checks the two latest closes a
 gap beyond tolerance — the live≡backtest guard rail.
 
 This module fetches OHLCV and price fields ONLY. Every indicator value is `ta.py`'s job, so
-a screen and its backtest cannot disagree about what an indicator means.
+a screen and its backtest cannot disagree about what an indicator means. Its one judgement is
+`breaks.py`'s: which sessions of a stock are not comparable with the one before.
 
 Returns the shared data-spine envelope (finance/contracts.md).
 
@@ -19,8 +20,10 @@ import json
 import math
 from datetime import date
 
+from finance import breaks
 from finance import paths
 from finance import transport
+from finance.sources import filings
 from finance.spine import (envelope as _envelope, f as _f, norm_symbol as _norm,
                            read_cache as _read_cache, write_cache as _write_cache)
 
@@ -272,6 +275,25 @@ def yf_ticker(sym):
     return f"{sym}.NS"
 
 
+def _flag_breaks(env, sym):
+    """Name each session of a stock's series that is not comparable with the one before.
+
+    Applied after the cache, which holds the source's bars only, so an action NSE lists later
+    still marks them."""
+    found, calendar_gap = [], None
+    if yf_ticker(sym) == f"{sym}.NS":
+        def actions():
+            listed, gap = filings.price_actions()
+            return listed.get(sym, []), gap
+        found, calendar_gap = breaks.find(env["data"]["candles"], actions)
+    env["data"]["breaks"] = found
+    if calendar_gap:
+        env["gaps"].append(f"NSE corporate actions unavailable ({calendar_gap}): demergers, bonuses and "
+                           f"splits that move the price {breaks.MAX_GAP:.0%} or less are not checked")
+    env["gaps"].extend(breaks.describe(found_one, calendar_gap) for found_one in found)
+    return env
+
+
 def history(symbol, period="1y", fresh=False, adjusted=False):
     """EOD OHLCV history via yfinance — the backtest/reconcile truth.
 
@@ -289,7 +311,7 @@ def history(symbol, period="1y", fresh=False, adjusted=False):
             try:
                 candles, invalid, _ = _validate_candles(data.get("candles"))
                 if candles and not invalid and candles == data["candles"] and data.get("bars") == len(candles) and data.get("as_of") == candles[-1]["date"]:
-                    return cached
+                    return _flag_breaks(cached, sym)
             except (ValueError, TypeError):
                 pass
 
@@ -320,7 +342,7 @@ def history(symbol, period="1y", fresh=False, adjusted=False):
     env = _envelope(bool(candles), "yfinance", data, gaps)
     if candles:
         _write_cache(cache_file, env)
-    return env
+    return _flag_breaks(env, sym)
 
 
 def history_df(symbol, period="1y", adjusted=True, fresh=False):
@@ -328,7 +350,8 @@ def history_df(symbol, period="1y", adjusted=True, fresh=False):
 
     Lets warmup callers (discover screen, trade re-validation, the regime gate) fetch
     through the spine yet keep the indicator-of-record in `ta.py`. `adjusted=True` keeps
-    them on the backtest's series so live≡backtest holds. Returns (frame_or_None, gaps)."""
+    them on the backtest's series so live≡backtest holds. A series with breaks carries a boolean
+    `breaks.COLUMN`. Returns (frame_or_None, gaps)."""
     import pandas as pd
     env = history(symbol, period=period, adjusted=adjusted, fresh=fresh)
     candles = env.get("data", {}).get("candles", [])
@@ -338,7 +361,12 @@ def history_df(symbol, period="1y", adjusted=True, fresh=False):
     df.index = pd.to_datetime(df.pop("date"))
     df = df.rename(columns={"open": "Open", "high": "High", "low": "Low",
                             "close": "Close", "volume": "Volume"})
-    return df[["Open", "High", "Low", "Close", "Volume"]], env.get("gaps", [])
+    columns = ["Open", "High", "Low", "Close", "Volume"]
+    broken = [row["date"] for row in env["data"].get("breaks", [])]
+    if broken:
+        df[breaks.COLUMN] = df.index.isin(pd.to_datetime(broken))
+        columns.append(breaks.COLUMN)
+    return df[columns], env.get("gaps", [])
 
 
 def _diverges(tv_close, yf_close, tolerance):
@@ -385,7 +413,8 @@ def reconcile(symbol, tolerance=0.01):
 
 def close_history(sym, fresh=False, period="2y"):
     """Default close-series loader — 2y adjusted EOD via the data spine, enough for a
-    12-month lookback. Retains source provenance and validates dated closes."""
+    12-month lookback. Retains source provenance and validates dated closes. Closes start at
+    the newest price break, so no return is measured across one."""
     env = history(sym, period=period, adjusted=True, fresh=fresh)
     rows = (env.get("data") or {}).get("candles") or []
     gaps = list(env.get("gaps") or [])
@@ -403,6 +432,7 @@ def close_history(sym, fresh=False, period="2y"):
             dated[day] = close
     except (ValueError, TypeError, KeyError) as exc:
         return {"closes": [], "dates": [], "gaps": gaps + [str(exc)]}
-    dates = sorted(dated)
+    start = breaks.comparable_from((env.get("data") or {}).get("breaks"))
+    dates = sorted(day for day in dated if day >= start)
     return {"closes": [dated[day] for day in dates], "dates": dates, "gaps": gaps,
             "source": env.get("source"), "fetched_at": env.get("fetched_at")}

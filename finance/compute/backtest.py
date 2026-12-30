@@ -9,6 +9,9 @@ lookahead (signal on bar t -> fill at t+1 open) and pessimistic intrabar exits (
 and target touched in one bar -> the STOP is taken). Commission is charged per side, set so
 the round trip ~= 0.25% all-in (charges + slippage).
 
+A price break (`breaks.py`) splits a symbol's test: no trade, indicator or buy-and-hold return
+crosses one.
+
 Reached through: run_backtest. `out` defaults to artifacts/backtest/<spec>/<today>/report.
 """
 
@@ -18,6 +21,7 @@ import warnings
 import os
 from datetime import date
 
+from finance import breaks
 from finance import paths
 from finance import spine
 from finance.compute import rotation, spec_inputs, strategy
@@ -34,6 +38,7 @@ CAVEATS = [
     "quantity is sized at the signal close; next-open gaps can exceed the planned risk budget",
     "each account covers its available price window; compare dates before comparing returns",
     "positions still open at the end are marked in equity, not forced into closed-trade expectancy; unpaid exit costs are excluded",
+    f"a price break (demerger, a bonus or split the price still shows, or any opening gap over {breaks.MAX_GAP:.0%}, which a real move can make) restarts indicators; a position open into one is marked at the close before it and left out of closed trades",
     "tests the spec's mechanical entry/exit only — not the fundamental gate "
     "or discretionary S/R reads",
 ]
@@ -47,21 +52,40 @@ def load_ohlcv(symbol, years):
     return prices.history_df(symbol, period=f"{years}y", adjusted=True)
 
 
-def run_symbol(df, spec, symbol, capital, risk_pct, extra=None):
-    """Return trades and the engine's dated, marked-to-market account equity.
-
-    `extra` is this symbol's `spec_inputs` columns, on its sessions."""
+def _simulate(frame, strat, cash):
     from backtesting import Backtest
-    frame = strategy.prepare_backtest_frame(df, spec, extra)
-    strat = strategy.build_bt_strategy(spec, capital, risk_pct)
-    time_stop = int((spec.get("exit", {}) or {}).get("time_stop_sessions", 20) or 20)
-    bt = Backtest(frame, strat, cash=capital, commission=COMMISSION_PER_SIDE,
+    bt = Backtest(frame, strat, cash=cash, commission=COMMISSION_PER_SIDE,
                   exclusive_orders=True, trade_on_close=False, finalize_trades=False)
     # Finalization replays the final bar, which can execute a just-generated order
     # at that same bar's open. Keep genuine open positions and report the censoring.
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Some trades remain open at the end of backtest.*", category=UserWarning)
-        stats = bt.run()
+        return bt.run()
+
+
+def run_symbol(df, spec, symbol, capital, risk_pct, extra=None):
+    """Return trades and the engine's dated, marked-to-market account equity.
+
+    Each side of a price break is run on its own, the account's cash carried across;
+    `cut` lists the break dates a position was open into. `extra` is this symbol's
+    `spec_inputs` columns, on its sessions."""
+    frame = strategy.prepare_backtest_frame(df, spec, extra)
+    strat = strategy.build_bt_strategy(spec, capital, risk_pct)
+    time_stop = int((spec.get("exit", {}) or {}).get("time_stop_sessions", 20) or 20)
+    parts = breaks.segments(frame)
+    trades, curves, cut, cash = [], [], [], capital
+    for part, after in zip(parts, [*parts[1:], None]):
+        stats = _simulate(part, strat, cash)
+        curves.append(stats["_equity_curve"]["Equity"])
+        cash = float(curves[-1].iloc[-1])
+        open_trades = len(stats["_strategy"].trades)
+        if open_trades and after is not None:
+            cut.append(str(after.index[0].date()))
+        trades.extend(_trade_rows(stats, spec, symbol, time_stop))
+    return {"trades": trades, "equity": pd.concat(curves), "open_trades": open_trades, "cut": cut}
+
+
+def _trade_rows(stats, spec, symbol, time_stop):
     trades = []
     for _, t in stats["_trades"].iterrows():
         initial_stop, stop = t["Tag"]["initial_stop"], t["Tag"]["stop"]
@@ -83,8 +107,7 @@ def run_symbol(df, spec, symbol, capital, risk_pct, extra=None):
             "pnl": pnl, "r_multiple": r,
             "year": pd.Timestamp(t["ExitTime"]).year,
         })
-    return {"trades": trades, "equity": stats["_equity_curve"]["Equity"].copy(),
-            "open_trades": len(stats["_strategy"].trades)}
+    return trades
 
 
 def _exit_reason(t, stop, time_stop=None):
@@ -105,10 +128,21 @@ def _exit_reason(t, stop, time_stop=None):
     return "SIGNAL/OTHER"
 
 
+def _held_close(df):
+    """Closes as a holder's value: the move into a price break counts as none."""
+    close = df["Close"]
+    if breaks.COLUMN not in df:
+        return close
+    moves = (close / close.shift(1)).mask(df[breaks.COLUMN].eq(True), 1.0).fillna(1.0)
+    return close.iloc[0] * moves.cumprod()
+
+
 def buy_and_hold(df):
-    ret = float(df["Close"].iloc[-1] / df["Close"].iloc[0] - 1)
-    peak = df["Close"].cummax()
-    mdd = float(((df["Close"] - peak) / peak).min())
+    """Return and drawdown of holding throughout."""
+    close = _held_close(df)
+    ret = float(close.iloc[-1] / close.iloc[0] - 1)
+    peak = close.cummax()
+    mdd = float(((close - peak) / peak).min())
     return {"total_return_pct": round(100 * ret, 1), "max_dd_pct": round(100 * mdd, 1)}
 
 
@@ -197,7 +231,7 @@ def run_rotation(doc, spec, symbols, frames, extras, years, capital, out, gaps):
         except Exception as exc:  # noqa: BLE001
             bench, bench_gaps = None, [str(exc)]
         gaps.extend(f"benchmark {ticker}: {gap}" for gap in bench_gaps)
-        benchmark = bench["Close"] if bench is not None and len(bench) else None
+        benchmark = _held_close(bench) if bench is not None and len(bench) else None
         if benchmark is None:
             gaps.append(f"benchmark {ticker}: no history; book shown without it")
     try:
@@ -290,6 +324,8 @@ def run(spec, symbols, years=5, capital=500000, risk_pct=None, out=None):
             equity_curves[sym] = tested["equity"]
             bh[sym] = benchmark
             open_trades += tested["open_trades"]
+            gaps.extend(f"{sym}: a position open into the {day} price break is marked at the close "
+                        "before it and left out of closed trades" for day in tested["cut"])
         except Exception as exc:  # noqa: BLE001
             gaps.append(f"{sym}: backtest error: {exc}")
 

@@ -9,13 +9,17 @@ only on BSE is reported as a labelled gap rather than silently absorbed.
 
 Returns the shared data-spine envelope (finance/contracts.md).
 
-Reached through: get_filings, get_shareholding, get_corporate_actions.
+Reached through: get_filings, get_shareholding, get_corporate_actions; and `price_actions`
+through every price series `prices.py` reads.
 """
 from __future__ import annotations
 
 import json
 import hashlib
 import os
+import re
+import threading
+import time
 from datetime import date, datetime, timedelta
 from urllib.parse import urlencode, urlsplit
 
@@ -393,6 +397,84 @@ def corporate_actions(symbol):
     return _envelope(bool(res["items"]), "NSE",
                      {"symbol": symbol, "corporate_actions": res["items"]},
                      [res["gap"]] if res["gap"] else [])
+
+
+_BONUS_WORD = r"\bbon(?:us)?(?![a-z])"   # older rows write "Bon"
+_BONUS = re.compile(_BONUS_WORD + r"[^\d:]{0,30}?(\d+)\s*:\s*(\d+)")
+# A bonus paid in anything but equity shares hands value out, as a demerger does.
+_NON_EQUITY = re.compile(r"ncrps|debenture|preference|dvr")
+_SPLIT = re.compile(r"(?:split|sub[- ]?division|consolidation|\bspl(?![.\s-]*div))"
+                    r"[^\d]*?r[se]\.?\s*(\d+(?:\.\d+)?)\D*?to\D*?(\d+(?:\.\d+)?)")
+# NSE spells "arrangement" many ways: arrangement, arangement, arngment, arngmnt, arrng.
+_RESTRUCTURE = re.compile(r"demerg|\bar+a?ng|spin[- ]?off|capital reduction")
+
+
+def _action_factors(subject):
+    """What an NSE corporate-action subject does to the share price: one entry per effect,
+    the share of the old price a bonus or split leaves (1:2 bonus -> 2/3), or None for a
+    demerger or scheme, whose price drop NSE does not state."""
+    text = " ".join(str(subject).lower().split())
+    handed_out = bool(re.search(_BONUS_WORD, text) and _NON_EQUITY.search(text))
+    factor = 1.0
+    if not handed_out:
+        for new, held in _BONUS.findall(text):
+            if int(new) and int(held):
+                factor *= int(held) / (int(new) + int(held))
+    split = _SPLIT.search(text)
+    if split and float(split[1]) and float(split[2]):
+        factor *= float(split[2]) / float(split[1])
+    out = [factor] if factor != 1.0 else []
+    if handed_out or _RESTRUCTURE.search(text):
+        out.append(None)
+    return out
+
+
+# One market-wide request carries every ex-date; NSE's per-symbol answer keeps only the last 20.
+_ACTIONS_FROM = "01-01-1996"
+_ACTIONS_RETRY_S = 300
+_actions_lock = threading.Lock()
+_actions_memo = None
+
+
+def _fetch_price_actions():
+    cache = os.path.join(paths.cache_dir("filings"), "price_actions.json")
+    cached = spine.read_cache(cache, False)
+    if cached and cached.get("ok") is True and isinstance(cached["data"].get("actions"), dict):
+        return cached["data"]["actions"], None
+    url = _CA_URL + "?" + urlencode({"index": "equities", "from_date": _ACTIONS_FROM,
+                                     "to_date": date.today().strftime("%d-%m-%Y")})
+    rows, gap = _nse_json(url, _CA_REFERER)
+    actions = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        symbol = _norm_symbol(_first(row, "symbol"))
+        ex_date = spine.iso_date(_first(row, "exDate"))
+        subject = " ".join(str(_first(row, "subject", "purpose")).split())
+        if not symbol or not ex_date:
+            continue
+        for factor in _action_factors(subject):
+            entry = {"ex_date": ex_date, "factor": factor, "subject": subject}
+            if entry not in actions.setdefault(symbol, []):
+                actions[symbol].append(entry)
+    if gap or not actions:
+        return {}, gap or "no corporate actions returned"
+    spine.write_cache(cache, _envelope(True, "NSE", {"actions": actions}, []))
+    return actions, None
+
+
+def price_actions():
+    """-> ({symbol: [{ex_date, factor, subject}]}, gap): every NSE bonus, split, demerger and
+    scheme ex-date, fetched once a day. A failure is kept for a few minutes, so an unreachable
+    NSE does not stall each symbol of a scan."""
+    global _actions_memo
+    with _actions_lock:
+        context = (date.today(), paths.root())
+        if (_actions_memo is None or _actions_memo[0] != context
+                or _actions_memo[2] and time.monotonic() - _actions_memo[3] > _ACTIONS_RETRY_S):
+            actions, gap = _fetch_price_actions()
+            _actions_memo = (context, actions, gap, time.monotonic())
+        return _actions_memo[1], _actions_memo[2]
 
 
 _RESULT_DESCS = ("financial result updates", "outcome of board meeting")
