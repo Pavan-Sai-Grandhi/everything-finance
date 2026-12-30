@@ -17,6 +17,17 @@ const {pathToFileURL} = require('node:url');
       await page.evaluate(() => document.fonts.ready);
       if (name !== 'daily-brief') {
         await page.evaluate(() => customElements.whenDefined('deck-stage'));
+        // A label never runs into the column beside it: one 24px mono character (14.4px at the
+        // deck's design size) is the least space that still reads as two words.
+        const labelled = await page.evaluate(() => [...document.querySelectorAll('[data-label-column] > div')].map(row => {
+          const ink = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+          const [label, next] = row.children;
+          const scale = row.getBoundingClientRect().width / row.offsetWidth;
+          return {label: label.textContent, space: (ink(next).left - ink(label).right) / scale};
+        }));
+        const longest = {'deep-analysis': 'MONITOR', 'sector-analysis': 'get_company_fundamentals'}[name];
+        assert.ok(labelled.length && (!longest || labelled.some(r => r.label === longest)) && labelled.every(r => r.space >= 14.4),
+          JSON.stringify({name, labelled}));
         // Force a long section so this remains a regression even when samples shorten.
         await page.evaluate(() => {
           const stage = document.querySelector('deck-stage');

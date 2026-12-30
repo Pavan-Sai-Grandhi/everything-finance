@@ -192,11 +192,7 @@
     </div>
     <div style="display:flex;flex-direction:column;">
       {{ c.eyebrow('Every source behind this review') }}
-      <div style="background:var(--card);border:1px solid var(--rule);">
-        {% for s in r.gaps.sources %}
-        <div style="display:grid;grid-template-columns:280px 1fr;padding:18px 26px;{% if not loop.last %}border-bottom:1px solid var(--rule);{% endif %}"><span style="font-family:var(--mono);font-size:24px;color:var(--ink3);">{{ s.name }}</span><span style="font-size:24px;">{{ s.detail }}</span></div>
-        {% endfor %}
-      </div>
+      {{ c.source_list(r.gaps.sources) }}
       <div style="margin-top:32px;">{{ c.eyebrow('Work papers') }}</div>
       <div style="font-family:var(--mono);font-size:24px;line-height:1.8;color:var(--ink2);background:var(--card);border:1px solid var(--rule);padding:26px 30px;">{{ r.gaps.papers | replace('\n','<br>'|safe) }}</div>
       <div style="margin-top:auto;padding-top:26px;border-top:1px solid var(--rule2);font-size:24px;line-height:1.6;color:var(--ink2);">{{ r.gaps.disclaimer }}</div>
