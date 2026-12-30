@@ -60,6 +60,7 @@ coil_breakout, golden_cross, macd_bullish_cross, rsi_oversold, bb_squeeze, volum
 registered once. `sources/prices.history_df` loads and caches prices for both backtesting and live
 screening. TA-Lib needs the native lib (`brew install ta-lib`), bootstrapped by `ta._need_talib()`; other
 Python dependencies use `deps.need`.
+`add_indicators`, `materialize` and `feature_series` compute each side of a price break on its own.
 `test_ta.py`.
 
 ### `finance/compute/strategy.py` — spec → signal engine
@@ -92,14 +93,15 @@ cached dated with the stale-cache fallback the symbol lists use. `test_universe.
 *A series reference → OHLCV.* `history_df(ref, period)` serves `basket:<name>` (members in
 `state/baskets/<name>.yml`, at least `MIN_MEMBERS`), `industry:<NSE industry>` (its Nifty 500 constituents) or
 any exchange symbol (to `prices.history_df`). `build(members, period)` is the equal-weight index, rebalanced
-daily from members' adjusted close-to-close changes, base 100; a session with fewer than `MIN_MEMBERS` priced
-members is left out; volume is traded value. No cap weighting: no source serves dated share counts. Consumers:
+daily from members' adjusted close-to-close changes, base 100, leaving a member's move into a price break out
+of that session; a session with fewer than `MIN_MEMBERS` priced members is left out; volume is traded value. No cap weighting: no source serves dated share counts. Consumers:
 `spec_inputs.default_series_loader`, `technicals.report`, `sector_scan`. `test_basket.py`.
 
 ### `finance/compute/rotation.py` — the ranked rotation book
 *Rotation spec + frames + inputs → one portfolio.* Consumer: `compute/backtest.py` when the spec has `rotation`.
 Decides at the close every `every` sessions, fills at the next open in whole shares, resets the targets to equal
 weight, sells what left the book at its first open since, charges commission per side, marks at each close.
+A holding is sold at the close before its price break, with a gap, and nothing is bought on a break session.
 `summarize` gives CAGR, drawdown, volatility, calendar-year returns, closed-position stats and the benchmark's
 curve. The envelope matches `run_backtest`'s, with `config.mode: rotation` and `rotation.CAVEATS`.
 `test_rotation.py`.
@@ -142,6 +144,9 @@ Backtesting.py wiring (fill timing, cost, stop/target precedence, time-stop) in 
 ### `finance/sources/filings.py` — exchange-filing fetch + materiality
 Consumers: `get_filings` / `get_shareholding` / `get_corporate_actions`, read by `filings-watch`,
 `daily-brief`, `news-scan`; `results_dates` by `compute/spec_inputs.py` (`inputs.events: nse_results`).
+`price_actions(fresh=False)` → `({symbol: [{ex_date, factor, subject}]}, gap)` is every NSE bonus, split,
+demerger and scheme ex-date from one market-wide request, cached for the day; `factor` is the share of the old
+price a bonus or split leaves and null for a demerger or scheme. `breaks.py` reads it.
 `results_dates(symbol, years, fresh=False)` → envelope `data:{symbol, years, events:[IST timestamp…]}` from the
 announcement archive, a year per request: `Financial Result Updates`, or a board-meeting outcome naming financial
 results or statements; filings within 5 days collapse to the first. A bare board-meeting outcome is left out,
@@ -170,8 +175,9 @@ Consumers: `get_quote` / `get_history` / `run_technical_screen`, plus `compute/{
 and `sources/market.py`. Two truths kept separate: the **TradingView scanner** (public India scan, **no auth**)
 is live/screening truth; **yfinance** is EOD-history truth. Envelope forms:
 - `quote(symbol)` → `data:{symbol, date, name, close, change, change_abs, volume, market_cap_basic, exchange}`.
-- `history(symbol, period="1y", adjusted=False)` → `data:{symbol, period, adjusted, bars, as_of, bars_dropped_invalid, candles:[{date,open,high,low,close,volume}]}`. Index tickers (`^NSEI`, `^CNXIT`) pass through, equities get `.NS`; prices are split-adjusted either way. `adjusted=True` also adjusts for dividends, with one factor for every session between two dividends so that equal prices stay equal; warmup callers pass it, and reconcile keeps the raw close.
-- `history_df(symbol, period="1y", adjusted=True)` → `(pandas OHLCV frame, gaps)` — fed straight to `ta.add_indicators`.
+- `history(symbol, period="1y", adjusted=False)` → `data:{symbol, period, adjusted, bars, as_of, bars_dropped_invalid, candles:[{date,open,high,low,close,volume}], breaks:[{date, gap_pct, action:{ex_date, subject}|null}]}`. Index tickers (`^NSEI`, `^CNXIT`) pass through, equities get `.NS`; prices are split-adjusted either way. `adjusted=True` also adjusts for dividends, with one factor for every session between two dividends so that equal prices stay equal; warmup callers pass it, and reconcile keeps the raw close.
+- `history_df(symbol, period="1y", adjusted=True)` → `(pandas OHLCV frame, gaps)` — fed straight to `ta.add_indicators`. A series with breaks carries a boolean `Break` column.
+- `close_history(symbol, period="2y")` → `{closes, dates, gaps, source, fetched_at}`, adjusted closes from the newest price break on.
 - `screen(filters, columns=None, limit=50)` → `data:{filters, count, candidates:[…], rows:[…]}`.
 - `reconcile(symbol, tolerance=0.01)` → `data:{symbol, tv_close, yf_close, divergence_pct, tolerance, agree}`; a divergence beyond tolerance is a `gap`.
 `screen` needs a positive integer limit and distinct column names. It requests NSE rows only and returns
@@ -182,6 +188,14 @@ still usable.
 duplicate session, counts them in `bars_dropped_invalid` and adds a gap. A bar dated today carries a gap
 saying the session may not be complete, so do not treat it as a completed close. A cache hit must match
 symbol, period and adjustment.
+
+**Price breaks** (`finance/breaks.py`): each `breaks` entry is a session not comparable with the close before
+it, on which `gap_pct` is the opening gap and `action` the NSE corporate action that explains it, or null. It is
+one of: an opening gap over 25%; over 5% on a demerger or scheme ex-date; over 4% and within 4% of a bonus or
+split's ratio, on its ex-date or the first session of the ex-date's year (Yahoo applies some from 1 January).
+Each is also a gap. No price is restated. Only NSE stocks are checked, the corporate-action list is read only
+when some gap exceeds 4%, and without it the gap says the smaller events are not checked. The cache holds the
+source's bars, so breaks are marked on every read. `test_breaks.py`.
 
 **No indicators computed here** — callers pass `candles` to `ta.add_indicators`, so a screen and its backtest
 share one indicator-of-record; no TV indicator ingestion or library. `test_prices.py` (offline parser + reconcile fixtures).
@@ -451,6 +465,9 @@ exceed the planned risk.
 backtests. Backtests need a positive integer `years` and a long-only trading spec. A symbol whose history fails
 is skipped with a gap.
 
+A price break splits a symbol's test: indicators restart after it, and a position open into it is marked at the
+close before it, named in gaps and left out of closed trades. Buy-and-hold counts no move into a break.
+
 ## Artifact: universe
 **Producer:** `get_universe` (on `sources/universe.py`). **Consumers:** `compute/{screen,stock_scan,sector_scan,
 backtest}.py` (via `resolve_symbols`). **Location:** `paths.cache_dir("universe")/<name>-<date>.txt`, one NSE
@@ -594,8 +611,8 @@ Decision prices come from `prices.history` or a supplied OHLCV file. `data.as_of
 (`mark_source: personal_ltp|decision_close`) and never triggers an exit. Every session after the fill is
 checked against the stop, so a breach followed by a recovery still exits, and the reason names the breaching
 session. On the fill day, or with no fill date, only the close is used. Plan levels are compared with
-unadjusted bars; moving-average conditions use adjusted bars and go to `manual_review` if those do not end on
-the decision bar. The skill raises time-stop alerts as revalidation reminders and does not convert sessions to
+unadjusted bars; moving-average conditions use adjusted bars from the newest price break on and go to
+`manual_review` if those do not end on the decision bar. The skill raises time-stop alerts as revalidation reminders and does not convert sessions to
 calendar dates.
 
 ## Artifact: document cache

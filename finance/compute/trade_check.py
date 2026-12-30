@@ -8,6 +8,7 @@ primitives define moving averages exactly as in screening and backtesting.
 import csv
 import re
 
+from finance import breaks
 from finance import spine
 from finance.deps import load_yaml
 from finance.sources import prices
@@ -181,6 +182,7 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
 
     # Plan levels are nominal rupees, so breaches are read on unadjusted bars; moving
     # averages use the split/dividend-adjusted series shared with screening/backtests.
+    ma_from = ""
     try:
         if ohlcv:
             raw = adjusted_raw = load_ohlcv_csv(ohlcv)
@@ -194,6 +196,7 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
                 adj_env = prices.history(symbol, period="1y", adjusted=True)
                 gaps.extend(g for g in adj_env.get("gaps", []) if g not in gaps)
                 adjusted_raw = adj_env.get("data", {}).get("candles", [])
+                ma_from = breaks.comparable_from(adj_env.get("data", {}).get("breaks"))
         before = len(gaps)
         rows = _price_rows(raw, gaps)
         missing_bars = len(gaps) > before
@@ -206,7 +209,7 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
         return spine.envelope(False, _SOURCE, identity, gaps + ["price history ends before entry; no post-entry decision price"])
 
     closes = [row["close"] for row in rows]
-    ma_closes = [row["close"] for row in adjusted_rows]
+    ma_closes = [row["close"] for row in adjusted_rows if row["date"] >= ma_from]
     if not adjusted_rows or adjusted_rows[-1]["date"] != rows[-1]["date"]:
         gaps.append("adjusted history does not end on the decision bar; moving-average conditions left for manual review")
         ma_closes = []

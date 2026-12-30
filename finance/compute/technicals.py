@@ -5,6 +5,7 @@ disagree with the screen that surfaced the stock.
 """
 import math
 
+from finance import breaks
 from finance import spine
 from finance.compute import basket, ta
 
@@ -40,10 +41,11 @@ def report(symbol, period="1y", features=None, drop_last=False, fresh=False):
     if unknown:
         raise ValueError(f"unknown feature token(s): {', '.join(unknown)}")
     frame = ta.add_indicators(frame)
-    frame["ema200"] = ta.ema(frame["Close"], 200)
-    frame = frame.join(ta.macd(frame["Close"]).rename(columns={"signal": "macd_signal",
-                                                               "hist": "macd_hist"}))
-    frame = frame.join(ta.bollinger(frame["Close"]).add_prefix("bb_"))
+    frame = ta.materialize(frame, ["ema200"])
+    frame = frame.join(breaks.per_segment(frame, lambda part: ta.macd(part["Close"]))
+                       .rename(columns={"signal": "macd_signal", "hist": "macd_hist"}))
+    frame = frame.join(breaks.per_segment(frame, lambda part: ta.bollinger(part["Close"]))
+                       .add_prefix("bb_"))
     frame = ta.materialize(frame, list(features or []) + list(PATTERNS))
     rows = [{"date": index.date().isoformat(), **{k: _cell(v) for k, v in row.items()}}
             for index, row in frame.iterrows()]

@@ -67,6 +67,9 @@ beside it. A spec or screen asks "sector in stage 2" as `sector.stage150 between
 
 - Read on split- and bonus-adjusted daily candles, the basis the screens and the backtest use;
   raw bars across a corporate action corrupt every average and older level.
+- Never read a level, average or return across a price break. Yahoo leaves demergers unadjusted
+  and applies some bonuses and splits late; `finance/breaks.py` marks each such session and the
+  price gaps name it.
 - Check the live quote against the latest close. A gap beyond about 1% means one of them is
   stale, and a level struck on a stale close is not tradeable.
 - The feed's last bar can be an unclosed session with a provisional high or low. Strike levels on

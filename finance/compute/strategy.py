@@ -13,6 +13,7 @@ import re
 import math
 from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
 
+from finance import breaks
 from finance.compute import spec_inputs, ta
 
 pd = ta.pd
@@ -227,7 +228,8 @@ def resolve_stop(df, kind):
         return float(last["ema50"] - 2 * last["atr14"])
     if kind == "range_low":
         return float(last["ll20"])
-    return float(df["Low"].rolling(10).min().iloc[-1])   # recent_swing_low
+    since_break = breaks.segments(df)[-1]                  # recent_swing_low
+    return float(since_break["Low"].rolling(10).min().iloc[-1])
 
 
 def minimum_rrr(exitb):
