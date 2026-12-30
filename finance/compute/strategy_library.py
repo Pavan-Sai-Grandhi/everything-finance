@@ -8,6 +8,10 @@ run time and never written into `status`.
 Performance review accepts a closed trade only with broker execution evidence whose net R
 reconciles with the fills, charges and original stop, then recommends KEEP, OPTIMIZE,
 DEACTIVATE, or REVIEW when any outcome could not be verified.
+
+A close is stated in the share terms of its exit date. The recorded fill, stop and quantity stay
+as written and are read across NSE bonuses and splits by `levels.py`, both when the close is
+worked out from the broker's executions and when it is reviewed.
 """
 from collections import Counter, defaultdict
 from contextlib import nullcontext
@@ -18,6 +22,7 @@ import math
 import os
 
 from finance import paths, spine
+from finance.compute import levels
 from finance.deps import load_yaml, need
 
 _SOURCE = "finance.compute.strategy_library"
@@ -160,6 +165,37 @@ def _number(value):
     return None if isinstance(value, bool) or "%" in str(value) else spine.f(value)
 
 
+class Unlisted(ValueError):
+    """NSE's list of bonuses and splits could not be read, so a close cannot be verified yet."""
+
+
+def _readings(trade, exit_date):
+    """-> how the fill and the stop read in the share terms of `exit_date`."""
+    symbol = trade.get("symbol")
+    if not isinstance(symbol, str) or not symbol.strip():
+        raise ValueError("trade needs its symbol")
+    readings = []
+    for written in (spine.iso_date(trade.get("entry_date")), levels.plan_written(trade)):
+        reading = levels.read(symbol, written, exit_date)
+        if reading.unverified:
+            raise Unlisted(reading.unverified)
+        if reading.held:
+            raise ValueError(reading.held)
+        readings.append(reading)
+    return readings
+
+
+def _net_pnl(direction, entry, exit_price, qty, charges):
+    return ((exit_price - entry) if direction == "long" else (entry - exit_price)) * qty - charges
+
+
+def _net_r(direction, entry, stop, qty, net_pnl):
+    """Net P&L over the fill-to-stop risk, or None when the stop is not on the losing side."""
+    risk = (entry - stop if direction == "long" else stop - entry) * qty
+    computed = net_pnl / risk if risk > 0 else None
+    return computed if computed is not None and math.isfinite(computed) else None
+
+
 def closed_result(trade):
     """-> (net realized R, exit reason, execution ids) for a verified close, else ValueError."""
     result = trade.get("result")
@@ -179,8 +215,8 @@ def closed_result(trade):
     qty = _number(sizing.get("qty")) if isinstance(sizing, dict) else None
     exit_qty = _number(result.get("exit_qty"))
     entry, exit_price = _number(trade.get("fill_avg")), _number(result.get("exit_price"))
-    if any(x is None or x <= 0 for x in (entry, exit_price, qty, exit_qty)) or exit_qty != qty:
-        raise ValueError("need actual positive fills and exit quantity equal to the full matched entry quantity")
+    if any(x is None or x <= 0 for x in (entry, exit_price, qty, exit_qty)):
+        raise ValueError("need actual positive fill_avg, exit_price, sizing.qty and exit_qty")
     realized = _number(result.get("realized_R"))
     if realized is None or _number(result.get("realized_pnl")) is None:
         raise ValueError("realized R and P&L must be finite, sourced outcomes")
@@ -190,10 +226,15 @@ def closed_result(trade):
     costs = _number(result.get("charges"))
     if stop is None or stop <= 0 or direction not in ("long", "short") or costs is None or costs < 0:
         raise ValueError("need original stop, direction and actual nonnegative charges for net realized R")
-    risk = (entry - stop if direction == "long" else stop - entry) * qty
-    net_pnl = ((exit_price - entry) if direction == "long" else (entry - exit_price)) * qty - costs
-    computed_r = net_pnl / risk if risk > 0 else None
-    if computed_r is None or not math.isfinite(computed_r) or not math.isfinite(net_pnl):
+    fill, stopped = _readings(trade, exited)
+    whole = fill.count(qty)
+    if exit_qty != whole:
+        since = f": the {qty:g} shares entered are {whole} after {fill.note}" if whole != qty else ""
+        raise ValueError(f"need exit quantity equal to the full matched entry quantity{since}")
+    entry, stop = entry * fill.factor(), stop * stopped.factor()
+    net_pnl = _net_pnl(direction, entry, exit_price, whole, costs)
+    computed_r = _net_r(direction, entry, stop, whole, net_pnl)
+    if computed_r is None:
         raise ValueError("original fill-to-stop risk must be positive and calculations finite")
     if abs(net_pnl - _number(result["realized_pnl"])) > 0.02 or abs(computed_r - realized) > 0.011:
         raise ValueError("realized R/P&L do not reconcile with actual fills, charges and original risk")
@@ -201,6 +242,111 @@ def closed_result(trade):
     if reason not in ("EXIT_STOP", "EXIT_THESIS", "EXIT_TARGET", "EXIT_TIME", "MANUAL"):
         raise ValueError("unknown exit reason")
     return computed_r, reason, {(execution["source"], ident) for ident in ids}
+
+
+def _exit_fills(exits, entered):
+    """-> (date, quantity, price) of each broker exit execution, oldest first, and their ids."""
+    if not isinstance(exits, list) or not exits:
+        raise ValueError("exits must list the broker's exit executions")
+    fills, ids = [], []
+    for row in exits:
+        row = row if isinstance(row, dict) else {}
+        ident, day = row.get("trade_id"), spine.iso_date(row.get("date"))
+        count, price = _number(row.get("quantity")), _number(row.get("price"))
+        if (not isinstance(ident, str) or not ident.strip() or not day or day < entered
+                or count is None or count <= 0 or not count.is_integer() or price is None or price <= 0):
+            raise ValueError("each exit needs its trade_id, a date on or after the entry, a whole "
+                             f"quantity and a price: {row}")
+        ids.append(ident)
+        fills.append((day, int(count), price))
+    if len(set(ids)) != len(ids):
+        raise ValueError("exits repeat a trade_id")
+    return sorted(fills), ids
+
+
+@spine.guarded(_SOURCE)
+def reconcile_close(trade, exits, source, charges=None):
+    """The `result` of a fully exited trade, from the trade-idea file and the broker's exit
+    executions `[{trade_id, date, quantity, price}]`, each as it executed.
+
+    Refused unless the exits take exactly what was open, counting the shares each bonus or
+    split added by that day. Price and quantity come back in the last exit's share terms. A
+    figure that needs unknown charges, or a stop that is unknown or locks in a gain, is null.
+    """
+    try:
+        doc = load_yaml(trade)
+    except Exception as exc:  # noqa: BLE001 — a yaml error is not a ValueError
+        raise ValueError(f"cannot read trade {trade}: {exc}") from exc
+    if not isinstance(doc, dict):
+        raise ValueError("trade must be a mapping")
+    sizing, plan = doc.get("sizing"), doc.get("plan") or {}
+    if not isinstance(sizing, dict) or not isinstance(plan, dict):
+        raise ValueError("sizing and plan must be mappings")
+    entered = spine.iso_date(doc.get("entry_date"))
+    entry, qty = _number(doc.get("fill_avg")), _number(sizing.get("qty"))
+    if not entered or entry is None or entry <= 0 or qty is None or qty <= 0:
+        raise ValueError("the trade needs its recorded fill_avg, entry_date and sizing.qty")
+    direction = doc.get("direction", "long")
+    if direction not in ("long", "short"):
+        raise ValueError("direction must be long or short")
+    if source not in ("kite", "upstox"):
+        raise ValueError("source must be the broker the executions came from: kite or upstox")
+    costs = _number(charges)
+    if charges is not None and (costs is None or costs < 0):
+        raise ValueError("charges must be the actual nonnegative entry and exit charges")
+
+    qty = int(qty) if qty.is_integer() else qty
+    fills, ids = _exit_fills(exits, entered)
+    exit_date = fills[-1][0]
+    fill, stopped = _readings(doc, exit_date)
+    held, last = qty, ""
+    for day, count, _ in fills:
+        held, last = fill.count(held, last, day), day
+        if count > held:
+            raise ValueError(f"exits take {count} on {day} with {held:g} open; they are not all from this trade")
+        held -= count
+    if held:
+        raise ValueError(f"exits do not cover the whole entry: {held:g} shares are still open; "
+                         "the trade stays open")
+
+    whole = fill.count(qty)
+    # Rupees received do not depend on share terms, so their average over the whole entry is
+    # the exit price in the last exit's terms even when part was sold before an ex-date.
+    exit_price = round(sum(count * price for _, count, price in fills) / whole, 6)
+    stop = _number(plan.get("stop"))
+    stop = stop if stop is not None and stop > 0 else None
+    gaps, pnl, realized = [], None, None
+    if stop is None:
+        gaps.append("original stop unknown: realized_R is null")
+    if costs is None:
+        gaps.append("charges unknown: realized_pnl and realized_R are null")
+    else:
+        now = entry * fill.factor()
+        pnl = _net_pnl(direction, now, exit_price, whole, costs)
+        if stop is not None:
+            realized = _net_r(direction, now, stop * stopped.factor(), whole, pnl)
+            if realized is None:
+                gaps.append("the recorded stop is not on the losing side of the fill, so it states no "
+                            "risk: realized_R is null")
+            else:
+                realized = round(realized, 3)
+        pnl = round(pnl, 2)
+    sold = sum(count / fill.after(day) for day, count, _ in fills)
+    if sold < qty / fill.factor() - 1e-6:
+        gaps.append(f"a fraction of a share from {fill.note} was paid out in cash, not by an exit "
+                    "execution; these figures leave that cash out")
+
+    restated = [{"field": field, "written": written, "now": value, "actions": reading.actions}
+                for field, written, value, reading in (
+                    ("fill_avg", entry, fill.at(entry), fill),
+                    ("stop", stop, stopped.at(stop) if stop is not None else None, stopped),
+                    ("qty", qty, whole, fill))
+                if value != written]
+    result = {"exit_date": exit_date, "exit_price": exit_price, "exit_qty": whole,
+              "charges": costs, "realized_pnl": pnl, "realized_R": realized,
+              "execution": {"source": source, "exit_trade_ids": ids}}
+    return spine.envelope(True, _SOURCE, {"symbol": doc.get("symbol"), "result": result,
+                                          "restated": restated}, gaps)
 
 
 def spec_path(directory, name):
@@ -226,7 +372,7 @@ def _dump_yaml(obj, path):
 
 def _aggregate(trades, strategies, only, update_spec):
     groups, reasons, excluded = defaultdict(list), defaultdict(Counter), Counter()
-    gaps, seen_executions, unattributed = [], {}, 0
+    gaps, seen_executions, unattributed, unlisted = [], {}, 0, set()
     for path in _yaml_files(trades):
         strategy = None
         try:
@@ -251,6 +397,8 @@ def _aggregate(trades, strategies, only, update_spec):
             reasons[strategy][reason] += 1
         except Exception as exc:  # noqa: BLE001 — every unverified close is a named gap
             gaps.append(f"{os.path.basename(path)}: {exc}")
+            if isinstance(exc, Unlisted):
+                unlisted.add(strategy)
             if isinstance(strategy, str):
                 excluded[strategy] += 1
             else:
@@ -285,7 +433,11 @@ def _aggregate(trades, strategies, only, update_spec):
                "backtest_expectancy_R": backtest_r, "drift": drift, "verdict": verdict,
                "reason": why}
         report.append(row)
-        if update_spec and spec is not None and path:
+        if update_spec and strategy in unlisted:
+            # An NSE outage must not replace live figures with those of the closes it left.
+            gaps.append(f"{strategy}: spec left as it was until NSE's list of bonuses and splits can be read")
+            row["spec_updated"] = False
+        elif update_spec and spec is not None and path:
             try:
                 spec["live_performance"] = {
                     **m, "last_updated": str(date.today()), "drift_note": drift,

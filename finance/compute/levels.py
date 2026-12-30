@@ -6,8 +6,8 @@ restates its history for it: usually all of it, sometimes only from a later date
 from before the ex-date. So each bar is in the old terms or the new, and the level has to match
 the bar it meets, whichever side of the ex-date the level was written.
 
-The one definition, read by the trade check and the alerts. A stored value is never rewritten.
-Demergers are not restated, because NSE states no ratio for them.
+The one definition, read by the trade check, the alerts and the close of a trade. A stored value
+is never rewritten. Demergers are not restated, because NSE states no ratio for them.
 """
 from __future__ import annotations
 
@@ -16,9 +16,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from finance import breaks
+from finance import breaks, spine
 from finance.sources import filings, prices
-from finance.spine import norm_symbol
 
 # A jump this close before an ex-date is Yahoo applying it early; one further back is a move.
 # The earliest seen is nine days.
@@ -53,6 +52,18 @@ class Reading:
         # To the paisa, as Yahoo rounds its restated prices, so an exact touch stays one.
         return level if factor == 1 else round(level * factor, 2)
 
+    def after(self, day):
+        """The factor of the changes that take effect after `day`."""
+        return math.prod(factor for ex, _, factor, _, _ in self.changes if ex > day)
+
+    def count(self, shares, after="", until=None):
+        """`shares` as held once the changes after `after`, up to `until`, have applied."""
+        for ex, _, factor, _, _ in self.changes:
+            if factor != 1 and after < ex and (until is None or ex <= until):
+                # Each action pays its own fraction of a share out in cash.
+                shares = int(shares / factor + 1e-6)
+        return shares
+
     @property
     def actions(self):
         """The actions that change the level as written."""
@@ -62,6 +73,13 @@ class Reading:
     @property
     def note(self):
         return "; ".join(f"{subject}, ex {ex}" for ex, subject, _, _, _ in self.changes)
+
+
+def plan_written(trade):
+    """The day a trade idea's stop and target were written: `plan.set_on`, else `created`, else
+    the day of the fill."""
+    return (spine.iso_date((trade.get("plan") or {}).get("set_on")) or spine.iso_date(trade.get("created"))
+            or spine.iso_date(trade.get("entry_date")))
 
 
 def _shared_jumps(found, dates, actions):
@@ -86,11 +104,11 @@ def read(symbol, set_on, today, dates=None, found=()):
 
     `dates` are the sorted sessions of the series it will be compared with and `found` that
     series' price breaks, or None when the series cannot show them. Without `dates` only the
-    newest share terms are read, for showing a level rather than comparing it.
+    share terms of `today` are read, for showing a level or settling a close dated `today`.
     """
     # No action can have followed a level written today, but older bars may still be in old terms.
     current = bool(set_on) and set_on >= today
-    symbol = norm_symbol(symbol)
+    symbol = spine.norm_symbol(symbol)
     if (current and not dates) or prices.yf_ticker(symbol) != f"{symbol}.NS":
         return Reading()
     listed, gap = filings.price_actions()

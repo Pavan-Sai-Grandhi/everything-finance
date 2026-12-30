@@ -2,7 +2,7 @@
 name: trade-tracker
 description: Track your live broker positions against the rationale that put you in them, and flag when to hold or exit early. Reads live positions read-only via IndMoney (net worth across assets) or your broker (Kite/Upstox), takes exact fills from broker order history, matches each open position to its trade-idea artifact (from discover), a deep-analysis report, a strategy spec, or a rationale you type, then re-validates the thesis — stop hit, target hit, time stop, broken setup, or regime change — and recommends hold / trim / exit. Use whenever the user asks to check open trades, review positions, "is my thesis still valid", "should I exit X", track a trade, or sync the broker.
 argument-hint: "[optional: SYMBOL to check one position | 'all' | broker:kite|upstox]"
-allowed-tools: Read, Write, Skill, mcp__indmoney__*, mcp__plugin_everything-finance_indmoney__*, mcp__kite__*, mcp__plugin_everything-finance_kite__*, mcp__upstox__*, mcp__plugin_everything-finance_upstox__*, mcp__finance-market__*, mcp__plugin_everything-finance_finance-market__*, mcp__finance-company__*, mcp__plugin_everything-finance_finance-company__*, mcp__finance-personal__resolve_holdings, mcp__plugin_everything-finance_finance-personal__resolve_holdings, mcp__finance-personal__check_trade, mcp__plugin_everything-finance_finance-personal__check_trade, mcp__finance-workflow__manage_alerts, mcp__plugin_everything-finance_finance-workflow__manage_alerts
+allowed-tools: Read, Write, Skill, mcp__indmoney__*, mcp__plugin_everything-finance_indmoney__*, mcp__kite__*, mcp__plugin_everything-finance_kite__*, mcp__upstox__*, mcp__plugin_everything-finance_upstox__*, mcp__finance-market__*, mcp__plugin_everything-finance_finance-market__*, mcp__finance-company__*, mcp__plugin_everything-finance_finance-company__*, mcp__finance-personal__resolve_holdings, mcp__plugin_everything-finance_finance-personal__resolve_holdings, mcp__finance-personal__check_trade, mcp__plugin_everything-finance_finance-personal__check_trade, mcp__finance-workflow__manage_alerts, mcp__plugin_everything-finance_finance-workflow__manage_alerts, mcp__finance-workflow__reconcile_close, mcp__plugin_everything-finance_finance-workflow__reconcile_close
 ---
 
 # Trade Tracker: does the reason I'm in this trade still hold?
@@ -36,7 +36,8 @@ When order history matches an `idea`, set `status: open` and record `fill_avg`, 
 the filled quantity in `sizing.qty`; keep `plan.entry` and `plan.stop` unchanged. After a partial
 exit, `sizing.qty` stays the entry quantity and the remaining quantity goes to `check_trade`.
 
-**Close only when broker exit executions cover the whole entry quantity.** A position missing
+**Close only when broker exit executions cover the whole entry**, which `reconcile_close` checks
+(step 5): after a bonus or split the broker's quantities are not the recorded ones. A position missing
 from holdings, a failed fetch, an exit recommendation or the user agreeing to it proves nothing:
 leave the artifact open, note the mismatch in `tracker_log`, check order history, and mark the
 position's alerts done only after the close is confirmed.
@@ -71,9 +72,13 @@ level to watch). Save to `artifacts/trade-tracker/<date>.md` and lead the chat s
 anything that needs action today. Add a Data gaps line for positions with no rationale or no price
 data. Append a dated `tracker_log` note (recommendation and data date) to each artifact.
 
-On a confirmed close, write `result` from broker fills and charges as the method's *Recording a
-close* describes; never copy `check_trade`'s unrealized figures into it. Fictional example (fill
-₹100, stop ₹90, quantity 50):
+On a full exit, call `reconcile_close(trade=<artifact>, exits=[{trade_id, date, quantity, price}],
+source=<kite|upstox>, charges=<actual entry + exit charges>)` with every exit execution since entry,
+each as it traded; leave `charges` out when unknown. `ok: false` leaves the trade open. Otherwise
+write `data.result` as `result`, add `exit_reason` and `holding_sessions`, set `status: closed`,
+and keep `fill_avg`, `sizing.qty` and `plan.stop` as recorded. Name what `data.restated` changed,
+report every gap, and never copy `check_trade`'s unrealized figures into the result. Fictional
+example (fill ₹100, stop ₹90, quantity 50):
 
 ```yaml
 status: closed
@@ -81,7 +86,7 @@ result:
   exit_date: 2026-07-01
   exit_reason: EXIT_STOP        # EXIT_STOP | EXIT_THESIS | EXIT_TARGET | EXIT_TIME | MANUAL
   exit_price: 89.5
-  exit_qty: 50                  # reconciles to sizing.qty
+  exit_qty: 50                  # sizing.qty in the exit date's shares
   charges: 25                   # actual entry + exit charges
   realized_R: -1.1
   realized_pnl: -550

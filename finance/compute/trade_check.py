@@ -268,7 +268,7 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
         return levels.read(symbol, written_on, today, dates, found)
 
     created = spine.iso_date(doc.get("created")) or entered
-    plan_reading = reading_from(spine.iso_date(plan.get("set_on")) or created) \
+    plan_reading = reading_from(levels.plan_written(doc)) \
         if stop is not None or target is not None else levels.Reading()
     thesis_reading = reading_from(created) if invalidations else levels.Reading()
     fill_reading = reading_from(entered) \
@@ -362,8 +362,7 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
     target = now("target", target, plan_reading, lambda level, r: r.at(level))
     entry = now("fill_avg", entry, fill_reading, lambda price, r: r.at(price))
     if recorded_qty:
-        # A fraction of a share is paid out in cash.
-        qty = now("qty", qty, fill_reading, lambda count, r: int(count / r.factor() + 1e-6))
+        qty = now("qty", qty, fill_reading, lambda count, r: r.count(count))
     gaps.extend(f"{', '.join(fields)} unavailable: {reason}" for reason, fields in withheld.items())
 
     def metric(value, label):

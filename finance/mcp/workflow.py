@@ -82,10 +82,25 @@ def select_strategy(purpose: str | None = None, out: str | None = None) -> dict:
 
 
 @SERVER.tool(
+    description="Work out the `result` of a fully exited trade. `trade` is the path to its "
+                "trade-idea YAML (recorded fill_avg, entry_date, sizing.qty and plan.stop); "
+                "`exits` lists every broker exit execution as {trade_id, date, quantity, price}, "
+                "as each executed; `source` is kite | upstox; `charges` are the actual entry "
+                "plus exit charges, omitted when unknown. The fill, stop and quantity are read "
+                "across NSE bonuses and splits (`restated`), and exit_price and exit_qty are in "
+                "the last exit's share terms. ok:false when the exits do not cover the whole "
+                "entry or that cannot be verified: the trade is not closed."
+)
+def reconcile_close(trade: str, exits: list, source: str, charges: float | None = None) -> dict:
+    return _library.reconcile_close(trade, exits, source, charges=charges)
+
+
+@SERVER.tool(
     description="Aggregate execution-verified closed trades per strategy: win rate, "
                 "expectancy in R, R-weighted profit factor and exit reasons, with a "
                 "KEEP / OPTIMIZE / DEACTIVATE verdict, or REVIEW when any close lacks "
-                "broker execution evidence or does not reconcile. `update_spec` writes "
+                "broker execution evidence or does not reconcile; each close is read across "
+                "NSE bonuses and splits between entry and exit. `update_spec` writes "
                 "live_performance into each spec and deactivates on a complete negative "
                 "sample of at least ten closes."
 )
