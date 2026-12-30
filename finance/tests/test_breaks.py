@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Offline tests for price breaks: which sessions are marked, and what never crosses one.
 
-Intent: the task that asked for this — Yahoo leaves some demergers and bonuses unadjusted, so
-the engine must detect or flag such price jumps and not signal across them.
+Intent, as requested: Yahoo leaves some demergers and bonuses unadjusted, so the engine flags
+such price jumps and does not signal across them.
 """
 import contextlib
 import math
