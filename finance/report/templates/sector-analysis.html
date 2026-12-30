@@ -25,7 +25,7 @@
       <div style="font-family:var(--mono);font-size:34px;letter-spacing:.2em;color:#C9C3B7;">{{ r.meta.date }}</div>
       <div style="font-size:118px;line-height:1.02;letter-spacing:-.03em;margin-top:14px;font-weight:400;">{{ r.meta.title }}</div>
       <div style="display:flex;align-items:center;gap:24px;margin-top:52px;">
-        <div style="font-family:var(--mono);font-size:34px;font-weight:600;letter-spacing:.08em;background:{{ {'pos':'#1B6E4F','neg':'#A63C2C','warn':'#8A6A1F'}[r.cover.verdict_tone] }};color:#fff;padding:16px 30px;">{{ r.cover.verdict }}</div>
+        <div style="font-family:var(--mono);font-size:34px;font-weight:600;letter-spacing:.08em;background:{{ {'pos':'#1B6E4F','neg':'#A63C2C','warn':'#8A6A1F'}[r.cover.verdict_tone] }};color:#fff;padding:16px 30px;white-space:nowrap;">{{ r.cover.verdict }}</div>
         <div style="font-family:var(--mono);font-size:var(--t-label);letter-spacing:.14em;color:#9A9488;">BREADTH<br>{{ r.cover.conviction }}</div>
       </div>
       <div style="font-size:var(--t-sub);line-height:1.4;color:#E4DFD4;margin-top:48px;max-width:980px;font-weight:300;">{{ r.cover.headline }}</div>
@@ -155,16 +155,16 @@
           </div>
         </div>
       </div>
-      <div style="display:flex;flex-direction:column;gap:22px;">
-        <div style="border-left:3px solid var(--pos);background:var(--posT);padding:24px 30px;">
+      <div style="display:flex;flex-direction:column;gap:18px;">
+        <div style="border-left:3px solid var(--pos);background:var(--posT);padding:18px 30px;">
           <div style="font-family:var(--mono);font-size:24px;letter-spacing:.16em;color:var(--pos);margin-bottom:12px;">TAILWINDS</div>
-          {% for t in dd.tailwinds %}<div style="font-size:var(--t-small);line-height:1.45;{% if not loop.last %}margin-bottom:12px;{% endif %}">{{ t }}</div>{% endfor %}
+          {% for t in dd.tailwinds %}<div style="font-size:var(--t-small);line-height:1.45;{% if not loop.last %}margin-bottom:10px;{% endif %}">{{ t }}</div>{% endfor %}
         </div>
-        <div style="border-left:3px solid var(--neg);background:var(--negT);padding:24px 30px;">
+        <div style="border-left:3px solid var(--neg);background:var(--negT);padding:18px 30px;">
           <div style="font-family:var(--mono);font-size:24px;letter-spacing:.16em;color:var(--neg);margin-bottom:12px;">HEADWINDS</div>
-          {% for hw in dd.headwinds %}<div style="font-size:var(--t-small);line-height:1.45;{% if not loop.last %}margin-bottom:12px;{% endif %}">{{ hw }}</div>{% endfor %}
+          {% for hw in dd.headwinds %}<div style="font-size:var(--t-small);line-height:1.45;{% if not loop.last %}margin-bottom:10px;{% endif %}">{{ hw }}</div>{% endfor %}
         </div>
-        <div style="background:var(--paper2);border:1px solid var(--rule);padding:24px 30px;">
+        <div style="background:var(--paper2);border:1px solid var(--rule);padding:18px 30px;">
           <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;">
             <span style="font-family:var(--mono);font-size:24px;letter-spacing:.14em;color:var(--ink3);">STANCE FOR NEW LONGS</span>
             <span style="font-family:var(--mono);font-size:24px;color:var(--ink2);">CONF {{ dd.stance.confidence }}</span>

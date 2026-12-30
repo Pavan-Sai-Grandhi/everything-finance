@@ -114,6 +114,15 @@ def test_value_build_and_rail():
 
 
 # ── render integrity ──────────────────────────────────────────────────────────────────────────
+def _check_bundled_styles(html):
+    """A deck loads its bundled faces only when their CSS arrives as authored: an escaped quote
+    or ">" is not CSS, so the browser drops the rule and falls back to a system font."""
+    for asset in ("fonts.css", "deck.css"):
+        with open(os.path.join(render_report.ASSETS, asset), encoding="utf-8") as fh:
+            check(f"{asset} is inlined as authored", f"<style>{fh.read()}</style>" in html)
+    check("fonts are embedded (base64 woff2), not CDN-only", "data:font/woff2;base64," in html)
+
+
 def _render_fixture(dirpath):
     out = os.path.join(dirpath, "report.html")
     render_report.render(FIXTURE, "deep-analysis", out=out)
@@ -142,11 +151,7 @@ def test_render_is_complete_and_clean():
           html.count("</script>"))
     check("inlined runtime's </script is neutralized", "<\\/script" in html)
     check("fonts are linked (screen/print deliverable)", "fonts.googleapis.com" in html)
-    # Fonts must be EMBEDDED as base64 woff2, not merely CDN-linked: wherever Google
-    # Fonts is unreachable a linked-only deck falls back to sans-serif and stops
-    # matching the design. Require the @font-face data-URIs to be inlined.
-    check("fonts are embedded (base64 woff2), not CDN-only",
-          "@font-face" in html and "data:font/woff2;base64," in html)
+    _check_bundled_styles(html)
     check("a sourced value reaches the page", "₹726.95" in html)
     check("₹ is preserved, not mojibake", "₹" in html and "â\x82¹" not in html)
 
@@ -162,8 +167,7 @@ def test_mf_render_is_complete_and_clean():
     check("no leaked python None", ">None<" not in html)
     check("the deck runtime is inlined and neutralized", "customElements.define('deck-stage'" in html
           and html.count("</script>") == 1 and "<\\/script" in html)
-    check("fonts are embedded (base64 woff2), not CDN-only",
-          "@font-face" in html and "data:font/woff2;base64," in html)
+    _check_bundled_styles(html)
     # a sourced number reaches the page, and the cap-tilt/sector charts render (no treemap collision)
     check("a sourced value reaches the page", "₹12,696 Cr" in html)
     check("cap-tilt stacked bar rendered", "SMALL-CAP · 84.8%" in html)
@@ -185,8 +189,7 @@ def test_sector_render_is_complete_and_clean():
     check("no leaked python None", ">None<" not in html)
     check("the deck runtime is inlined and neutralized", "customElements.define('deck-stage'" in html
           and html.count("</script>") == 1 and "<\\/script" in html)
-    check("fonts are embedded (base64 woff2), not CDN-only",
-          "@font-face" in html and "data:font/woff2;base64," in html)
+    _check_bundled_styles(html)
     # the rotation grid classifies by chip and the three deep-dives all rendered
     check("rotation grid value reaches the page", "+45.9%" in html)
     check("all four classifications present", all(k in html for k in ("LEADING", "IMPROVING", "WEAKENING", "LAGGING")))
@@ -207,8 +210,7 @@ def test_wealth_render_is_complete_and_clean():
     check("no leaked python None", ">None<" not in html)
     check("the deck runtime is inlined and neutralized", "customElements.define('deck-stage'" in html
           and html.count("</script>") == 1 and "<\\/script" in html)
-    check("fonts are embedded (base64 woff2), not CDN-only",
-          "@font-face" in html and "data:font/woff2;base64," in html)
+    _check_bundled_styles(html)
     # the net-worth spine, the foundation-first verdict and the emergency-fund runway gauge all render
     check("headline net worth reaches the page", "₹1.85 Cr" in html)
     check("supplied review verdict renders on the cover", "REVIEW PROTECTION" in html)

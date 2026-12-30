@@ -101,6 +101,7 @@ def render(report_json, template, out=None, assets_dir=None, templates_dir=None)
         raise ValueError("report projection must be a JSON object")
 
     env = _jinja_env(templates_dir)
+    from markupsafe import Markup  # installed with jinja2
     with open(os.path.join(assets_dir, "deck.css")) as fh:
         deck_css = fh.read()
     with open(os.path.join(assets_dir, "deck.js")) as fh:
@@ -118,8 +119,10 @@ def render(report_json, template, out=None, assets_dir=None, templates_dir=None)
 
     try:
         tpl = env.get_template(f"{template}.html")
-        html = tpl.render(r=data, deck_css=deck_css, deck_js=deck_js,
-                          fonts_href=FONTS_HREF, fonts_css=fonts_css)
+        # The stylesheets are bundled files, so they are trusted: escaped, their quotes and ">"
+        # stop being CSS and the browser drops those rules.
+        html = tpl.render(r=data, deck_css=Markup(deck_css), deck_js=deck_js,
+                          fonts_href=FONTS_HREF, fonts_css=Markup(fonts_css))
     except Exception as exc:  # noqa: BLE001 — any failure over untrusted JSON is reported, never raised raw
         raise ValueError(f"report template failed{_template_line(exc, template)}: {exc}. A value "
                          "the work papers lack must be omitted or null so its slot renders a "
