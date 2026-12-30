@@ -33,22 +33,18 @@ const {pathToFileURL} = require('node:url');
         const longest = {'deep-analysis': 'MONITOR', 'sector-analysis': 'get_company_fundamentals'}[name];
         assert.ok(labelled.length && (!longest || labelled.some(r => r.label === longest)) && labelled.every(r => r.space >= 14.4),
           JSON.stringify({name, labelled}));
-        // Intent: no percentage reads cut short, so a bar label shows whole or is left to the legend.
-        // The label named per sample has room in any font, so hiding every label fails too.
-        const roomy = {'wealth-report': 'INDIAN EQUITY 40.0%', 'mf-analysis': 'SMALL-CAP 84.8%'}[name];
+        // Intent: a bar's segments carry no text; the legend beneath names every class and share.
+        // The sample's largest class is named in the legend, so an empty legend fails too.
+        const allocationLegend = {'wealth-report': 'INDIAN EQUITY · 40.0%', 'mf-analysis': 'SMALL-CAP · 84.8%'}[name];
         const checkBar = async media => {
-          const labels = await page.evaluate(() => [...document.querySelectorAll('[data-stacked-bar] span')].map(label => {
-            const segment = label.parentElement.getBoundingClientRect();
-            const range = document.createRange();
-            range.selectNodeContents(label);
-            const ink = range.getBoundingClientRect();
-            const whole = ink.left >= segment.left && ink.right <= segment.right && ink.top >= segment.top && ink.bottom <= segment.bottom;
-            return {label: label.textContent, whole, hidden: ink.top >= segment.bottom};
-          }));
-          assert.ok(labels.every(l => l.whole || l.hidden) && (!roomy || labels.some(l => l.label === roomy && l.whole)),
-            JSON.stringify({name, media, labels}));
+          const bars = await page.evaluate(() => [...document.querySelectorAll('[data-stacked-bar]')].map(bar => ({
+            text: bar.textContent.trim(),
+            legend: bar.nextElementSibling.textContent.replace(/\s+/g, ' '),
+          })));
+          assert.ok(bars.length && bars.every(b => b.text === '' && b.legend.includes(allocationLegend)),
+            JSON.stringify({name, media, bars}));
         };
-        await checkBar('screen');
+        if (allocationLegend) await checkBar('screen');
         // On every slide: small text that wraps keeps its lines apart, an opened swap panel
         // overlays its block, stays on the slide, insets its text and covers none, and the slide
         // carrying the Telegram brief holds all of it.
@@ -140,7 +136,7 @@ const {pathToFileURL} = require('node:url');
           await page.evaluate(() => { document.activeElement.parentElement.open = false; });
         }
         await page.emulateMedia({media: 'print'});
-        await checkBar('print');
+        if (allocationLegend) await checkBar('print');
         const sizes = await page.evaluate(() => [...document.querySelectorAll('deck-stage > section')].map(s => ({
           height: s.clientHeight, scroll: s.scrollHeight, overflow: getComputedStyle(s).overflowY,
         })));
