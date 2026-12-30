@@ -49,9 +49,9 @@ const {pathToFileURL} = require('node:url');
             JSON.stringify({name, media, labels}));
         };
         await checkBar('screen');
-        // On every slide, and with each disclosure open: small text that wraps keeps its lines
-        // apart, an opened panel stays on its slide, insets its text and covers none, and the
-        // slide carrying the Telegram brief holds all of it.
+        // On every slide: small text that wraps keeps its lines apart, an opened swap panel
+        // overlays its block, stays on the slide, insets its text and covers none, and the slide
+        // carrying the Telegram brief holds all of it.
         const faults = await page.evaluate(() => {
           const stage = document.querySelector('deck-stage');
           const found = [];
@@ -87,7 +87,9 @@ const {pathToFileURL} = require('node:url');
             for (const details of slide.querySelectorAll('details')) {
               details.open = true;
               const panel = details.querySelector('summary + div');
-              if (getComputedStyle(panel).position === 'absolute') {
+              // Picked by markup, so a swap rule that stops applying fails instead of skipping.
+              if (details.matches('[data-swap] > details')) {
+                if (getComputedStyle(panel).position !== 'absolute') fault('panel does not overlay', panel.textContent);
                 const p = panel.getBoundingClientRect();
                 if (p.top < box.top) fault('panel leaves its slide', panel.textContent);
                 // 14px is about one mono character at the deck's design size.
@@ -101,6 +103,7 @@ const {pathToFileURL} = require('node:url');
               details.open = false;
             }
           });
+          if (!stage.querySelector(':scope > [data-label="How to read"]')) found.push({kind: 'no brief slide'});
           stage.goTo(0);
           return found;
         });

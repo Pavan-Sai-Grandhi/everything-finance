@@ -37,7 +37,7 @@
       <div style="font-family:var(--mono);font-size:34px;letter-spacing:.2em;color:#C9C3B7;">{{ r.meta.ticker }}</div>
       <div style="font-size:120px;line-height:1.02;letter-spacing:-.03em;margin-top:14px;font-weight:400;">{{ r.meta.company }}</div>
       <div style="display:flex;align-items:center;gap:24px;margin-top:52px;">
-        <div style="font-family:var(--mono);font-size:34px;font-weight:600;letter-spacing:.08em;background:{{ {'pos':'#1B6E4F','neg':'#A63C2C','warn':'#8A6A1F'}[r.cover.verdict_tone] }};color:#fff;padding:16px 30px;white-space:nowrap;">{{ r.cover.verdict }}</div>
+        <div style="font-family:var(--mono);font-size:34px;font-weight:600;letter-spacing:.08em;background:{{ {'pos':'#1B6E4F','neg':'#A63C2C','warn':'#8A6A1F'}[r.cover.verdict_tone] }};color:#fff;padding:16px 30px;flex:none;max-width:640px;">{{ r.cover.verdict }}</div>
         <div style="font-family:var(--mono);font-size:var(--t-label);letter-spacing:.14em;color:#9A9488;">CONVICTION<br>{{ r.cover.conviction }}</div>
       </div>
       <div style="font-size:var(--t-sub);line-height:1.4;color:#E4DFD4;margin-top:48px;max-width:960px;font-weight:300;">{{ r.cover.headline }}</div>
@@ -429,8 +429,10 @@
         </div>
         {% endfor %}
       </div>
-      <div style="font-family:var(--mono);font-size:24px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);margin:34px 0 10px;">{{ r.dcf.build_title }}</div>
-      {{ value_build(r.dcf.build) | safe }}
+      <div data-swap-main="" style="flex:1;display:flex;flex-direction:column;">
+        <div style="font-family:var(--mono);font-size:24px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink3);margin:34px 0 10px;">{{ r.dcf.build_title }}</div>
+        {{ value_build(r.dcf.build) | safe }}
+      </div>
       {% call c.details(r.dcf.inputs_label, mt='20px') %}{{ r.dcf.inputs }}{% endcall %}
     </div>
     <div style="display:flex;flex-direction:column;">
@@ -514,17 +516,19 @@
         </div>
         {% endfor %}
       </div>
-      {{ c.eyebrow(r.news.filings_title) }}
-      {#- Rows share these columns (subgrid): the label column fits the longest label, wrapping
-          past 220px, so no label reaches its date and the dates still line up. -#}
-      <div data-swap-main="" data-label-column style="display:grid;grid-template-columns:fit-content(220px) max-content 1fr;column-gap:24px;border:1px solid var(--rule);background:var(--card);">
-        {% for f in r.news.filings %}
-        <div style="display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:{{ 'center' if f.tier=='ROUTINE' else 'start' }};padding:16px 26px;{% if not loop.last %}border-bottom:1px solid var(--rule);{% endif %}{% if f.bg %}background:var(--{{ f.bg }}T);{% endif %}">
-          <span style="font-family:var(--mono);font-size:24px;{% if f.tier != 'ROUTINE' %}font-weight:600;color:var(--{{ f.tone }});{% else %}color:var(--ink3);{% endif %}letter-spacing:.08em;">{{ f.tier }}</span>
-          <span style="font-family:var(--mono);font-size:24px;{% if f.tier=='ROUTINE' %}color:var(--ink3);{% endif %}">{{ f.date }}</span>
-          <span style="font-size:24px;line-height:1.45;{% if f.tier=='ROUTINE' %}color:var(--ink3);{% endif %}">{{ f.text }}</span>
+      <div data-swap-main="">
+        {{ c.eyebrow(r.news.filings_title) }}
+        {#- Rows share these columns (subgrid): the label column fits the longest label, wrapping
+            past 220px, so no label reaches its date and the dates still line up. -#}
+        <div data-label-column style="display:grid;grid-template-columns:fit-content(220px) max-content 1fr;column-gap:24px;border:1px solid var(--rule);background:var(--card);">
+          {% for f in r.news.filings %}
+          <div style="display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:{{ 'center' if f.tier=='ROUTINE' else 'start' }};padding:16px 26px;{% if not loop.last %}border-bottom:1px solid var(--rule);{% endif %}{% if f.bg %}background:var(--{{ f.bg }}T);{% endif %}">
+            <span style="font-family:var(--mono);font-size:24px;{% if f.tier != 'ROUTINE' %}font-weight:600;color:var(--{{ f.tone }});{% else %}color:var(--ink3);{% endif %}letter-spacing:.08em;">{{ f.tier }}</span>
+            <span style="font-family:var(--mono);font-size:24px;{% if f.tier=='ROUTINE' %}color:var(--ink3);{% endif %}">{{ f.date }}</span>
+            <span style="font-size:24px;line-height:1.45;{% if f.tier=='ROUTINE' %}color:var(--ink3);{% endif %}">{{ f.text }}</span>
+          </div>
+          {% endfor %}
         </div>
-        {% endfor %}
       </div>
       {% call c.details(r.news.storyline_label, mt='28px') %}{{ r.news.storyline }}{% endcall %}
     </div>
