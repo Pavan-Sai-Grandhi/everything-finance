@@ -47,7 +47,7 @@ One definition of every indicator and candlestick pattern. Consumers: `compute/{
 context,technicals}.py`. `get_technicals` (`compute/technicals.py`) returns one symbol's columns on adjusted
 candles: `data:{symbol, as_of, bars, latest, patterns_latest, rows}`, with `macd`, `macd_signal`,
 `macd_hist`, `bb_mid`, `bb_upper`, `bb_lower` and `ema200` beside the standard set, and every bar's row
-spilled to `rows_path`.
+spilled to `rows_path`. A stock with a price break also has a boolean `Break` in `rows` and `latest`.
 
 **`ta.add_indicators(df)`** (input OHLCV, DatetimeIndex) attaches the columns every consumer keys off:
 `ema20, ema50, sma200, ema50_rising, rsi14, vol10, atr14, hh20, ll20`. Numeric indicators delegate to **TA-Lib**
