@@ -160,10 +160,10 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
     supply a verified elapsed count when the price history cannot cover the fill.
     What the artifact records is read in each bar's share terms across NSE bonuses and splits:
     stop, target and conditions as written on `plan.set_on` or `created`, the fill on
-    `entry_date`.
-    The overrides are current figures and are taken as given. A level that cannot be read
-    gives REVIEW, not an exit. Neither EXIT_* nor an unrealized metric is evidence of an
-    executed exit.
+    `entry_date`. A passed `entry` is that same fill and is read the same way; a passed `qty`
+    is the count held now, taken as given. A level that cannot be read, or whose crossing
+    cannot be confirmed, gives REVIEW, not an exit. Neither EXIT_* nor an unrealized metric is
+    evidence of an executed exit.
     """
     identity = {"source_trade": str(trade)}
     try:
@@ -200,7 +200,7 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
 
     stop = positive(plan.get("stop"), "stop")
     target = positive(plan.get("target"), "target")
-    recorded_fill, recorded_qty = entry is None, qty is None
+    recorded_qty = qty is None
     entry = positive(entry if entry is not None else doc.get("fill_avg"), "fill price")
     qty = positive(qty if qty is not None else
                    sizing.get("qty") if doc.get("status") == "open" else None, "quantity")
@@ -272,7 +272,7 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
         if stop is not None or target is not None else levels.Reading()
     thesis_reading = reading_from(created) if invalidations else levels.Reading()
     fill_reading = reading_from(entered) \
-        if (recorded_fill and entry is not None) or (recorded_qty and qty is not None) else levels.Reading()
+        if entry is not None or (recorded_qty and qty is not None) else levels.Reading()
 
     long = direction == "long"
     reasons, manual, thesis_fired, doubts, restated = [], [], [], [], []
@@ -360,8 +360,7 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
 
     stop = now("stop", stop, plan_reading, lambda level, r: r.at(level))
     target = now("target", target, plan_reading, lambda level, r: r.at(level))
-    if recorded_fill:
-        entry = now("fill_avg", entry, fill_reading, lambda price, r: r.at(price))
+    entry = now("fill_avg", entry, fill_reading, lambda price, r: r.at(price))
     if recorded_qty:
         # A fraction of a share is paid out in cash.
         qty = now("qty", qty, fill_reading, lambda count, r: int(count / r.factor() + 1e-6))

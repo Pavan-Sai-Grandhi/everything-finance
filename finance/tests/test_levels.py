@@ -152,15 +152,17 @@ def test_a_level_written_after_the_bonus_is_left_alone():
           second["restated"] == [] and second["metrics"]["entry"] == 910 and second["verdict"] == "HOLD", second)
 
 
-def test_broker_figures_passed_in_are_current():
+def test_a_passed_fill_is_of_its_day_and_a_passed_quantity_is_held_now():
+    # The trade tracker passes the order-history execution price and the live quantity.
     trade = _trade("TECHM", "2026-11-23", "2026-11-25", fill=1800, stop=1700, target=2200)
     with market():
-        fill = trade_check.check(trade, entry=905)["data"]["metrics"]
-        quantity = trade_check.check(trade, qty=25)["data"]["metrics"]
-    check("a broker's average is not restated, while the recorded quantity still is",
-          (fill["entry"], fill["qty"]) == (905, 20), fill)
-    check("nor is its quantity, while the recorded fill still is",
-          (quantity["entry"], quantity["qty"]) == (900.0, 25), quantity)
+        metrics = trade_check.check(trade, entry=1810, qty=25)["data"]["metrics"]
+    check("a passed fill is restated from the entry date like the recorded one", metrics["entry"] == 905.0,
+          metrics)
+    check("a passed quantity is taken as the count held", metrics["qty"] == 25, metrics)
+    # (963.05 - 905) against a risk of 905 - 850, on 25 shares.
+    check("R and P&L are on one share basis",
+          (metrics["unrealized_R"], metrics["unrealized_pnl"]) == (1.06, 1451.25), metrics)
 
 
 def test_late_and_early_restatements_compare_each_bar_in_its_own_terms():

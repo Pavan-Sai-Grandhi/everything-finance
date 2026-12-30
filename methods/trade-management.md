@@ -31,8 +31,9 @@ before tracking.
 6. **HOLD**: no mechanical condition fired. Resolve `manual_review` and data gaps before calling
    the rationale intact.
 
-A stop, target or fill written before a bonus or split is read in the new share terms, never as
-written (`finance/compute/levels.py`).
+A stop, target or fill written before a bonus or split is read in the new share terms. When NSE's
+list of them cannot be read it stays as written and a crossing is not confirmed
+(`finance/compute/levels.py`).
 
 Two layers need judgement:
 

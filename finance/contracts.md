@@ -626,13 +626,14 @@ session. On the fill day, or with no fill date, only the close is used. Plan lev
 unadjusted bars; moving-average conditions use adjusted bars from the newest price break on and go to
 `manual_review` if those do not end on the decision bar.
 
-Stop and target (dated `plan.set_on`, else `created`), numeric conditions (`created`), and the recorded
-`fill_avg` and `sizing.qty` (`entry_date`) are read across bonuses and splits (below). `metrics` carries all of
-them in today's share terms, and `restated` lists `{field, written, now, actions:[{ex_date, subject, factor}]}`
-for each that changed. An `entry` or `qty` argument is the broker's current figure and is taken as given. A
-value that cannot be read is null with a gap; the verdict is `REVIEW` when nothing else fires and a price level
-could not be read, or its crossing could not be confirmed. The skill raises time-stop alerts as revalidation
-reminders and does not convert sessions to calendar dates.
+Stop and target (dated `plan.set_on`, else `created`), numeric conditions (`created`), the fill and the
+recorded `sizing.qty` (`entry_date`) are read across bonuses and splits (below). An `entry` argument is that
+same fill, at the price it executed, and is read like `fill_avg`; a `qty` argument is the count held now and is
+taken as given. `metrics` carries stop, target, fill and quantity in today's share terms, and `restated` lists
+`{field, written, now, actions:[{ex_date, subject, factor}]}` for each of those that changed; a restated
+condition is named only in its reason. A value that cannot be read is null with a gap; the verdict is `REVIEW`
+when nothing else fires and a price level could not be read, or its crossing could not be confirmed. The skill
+raises time-stop alerts as revalidation reminders and does not convert sessions to calendar dates.
 
 ## Artifact: document cache
 **Producer:** `get_documents` (on `sources/documents.py`) → one `.txt` per document under
