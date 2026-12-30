@@ -25,7 +25,7 @@
       <div style="font-family:var(--mono);font-size:34px;letter-spacing:.2em;color:#C9C3B7;">{{ r.meta.plan }} · {{ r.meta.category }}</div>
       <div style="font-size:104px;line-height:1.02;letter-spacing:-.03em;margin-top:14px;font-weight:400;">{{ r.meta.scheme }}</div>
       <div style="display:flex;align-items:center;gap:24px;margin-top:48px;">
-        <div style="font-family:var(--mono);font-size:34px;font-weight:600;letter-spacing:.08em;background:{{ {'pos':'#1B6E4F','neg':'#A63C2C','warn':'#8A6A1F'}[r.cover.verdict_tone] }};color:#fff;padding:16px 30px;">{{ r.cover.verdict }}</div>
+        <div style="font-family:var(--mono);font-size:34px;font-weight:600;letter-spacing:.08em;background:{{ {'pos':'#1B6E4F','neg':'#A63C2C','warn':'#8A6A1F'}[r.cover.verdict_tone] }};color:#fff;padding:16px 30px;flex:none;max-width:640px;">{{ r.cover.verdict }}</div>
         <div style="font-family:var(--mono);font-size:var(--t-label);letter-spacing:.14em;color:#9A9488;">OUTPERFORMANCE POTENTIAL<br>{{ r.cover.conviction }}</div>
       </div>
       <div style="font-size:var(--t-sub);line-height:1.4;color:#E4DFD4;margin-top:44px;max-width:960px;font-weight:300;">{{ r.cover.headline }}</div>

@@ -25,7 +25,7 @@
       <div style="font-family:var(--mono);font-size:30px;letter-spacing:.16em;color:#C9C3B7;">{{ r.meta.household }}</div>
       <div style="font-size:116px;line-height:1.02;letter-spacing:-.03em;margin-top:14px;font-weight:400;">{{ r.meta.title }}</div>
       <div style="display:flex;align-items:center;gap:24px;margin-top:52px;">
-        <div style="font-family:var(--mono);font-size:34px;font-weight:600;letter-spacing:.08em;background:{{ {'pos':'#1B6E4F','neg':'#A63C2C','warn':'#8A6A1F'}[r.cover.verdict_tone] }};color:#fff;padding:16px 30px;">{{ r.cover.verdict }}</div>
+        <div style="font-family:var(--mono);font-size:34px;font-weight:600;letter-spacing:.08em;background:{{ {'pos':'#1B6E4F','neg':'#A63C2C','warn':'#8A6A1F'}[r.cover.verdict_tone] }};color:#fff;padding:16px 30px;flex:none;max-width:640px;">{{ r.cover.verdict }}</div>
         <div style="font-family:var(--mono);font-size:var(--t-label);letter-spacing:.14em;color:#9A9488;">SCORECARD<br>{{ r.cover.conviction }}</div>
       </div>
       <div style="font-size:var(--t-sub);line-height:1.4;color:#E4DFD4;margin-top:48px;max-width:980px;font-weight:300;">{{ r.cover.headline }}</div>
@@ -166,13 +166,13 @@
 {% call c.slide('The action plan', '07', 'Where the next rupee goes', r.meta.subject_date, r.plan.title, r.plan.lede, r.plan.footer) %}
   <div style="margin-top:48px;border-top:2px solid var(--ink);flex:1;display:flex;flex-direction:column;">
     {% for row in r.plan.rows %}
-    <div style="display:grid;grid-template-columns:70px 1fr 300px;align-items:center;gap:24px;padding:26px 0;{% if not loop.last %}border-bottom:1px solid var(--rule);{% endif %}flex:1;">
+    <div style="display:grid;grid-template-columns:70px 1fr minmax(300px,max-content);align-items:center;gap:24px;padding:26px 0;{% if not loop.last %}border-bottom:1px solid var(--rule);{% endif %}flex:1;">
       <div style="font-family:var(--mono);font-size:48px;color:var(--{{ row.tone }});">{{ row.n }}</div>
       <div>
         <div style="font-size:var(--t-sub);line-height:1.25;">{{ row.text }}</div>
         <div style="font-size:var(--t-small);color:var(--ink2);margin-top:8px;">{{ row.step }}</div>
       </div>
-      <div style="text-align:right;font-family:var(--mono);font-size:28px;color:var(--accent);letter-spacing:.04em;">{{ row.spoke }}</div>
+      <div style="text-align:right;font-family:var(--mono);font-size:28px;color:var(--accent);letter-spacing:.04em;white-space:nowrap;">{{ row.spoke }}</div>
     </div>
     {% endfor %}
   </div>

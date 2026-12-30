@@ -17,6 +17,11 @@ const {pathToFileURL} = require('node:url');
       await page.evaluate(() => document.fonts.ready);
       if (name !== 'daily-brief') {
         await page.evaluate(() => customElements.whenDefined('deck-stage'));
+        // Every request is aborted above, so a loaded face can only be a bundled one.
+        const faces = await page.evaluate(() => [...document.fonts]
+          .filter(f => f.status === 'loaded').map(f => f.family.replace(/['"]/g, '')));
+        assert.ok(['IBM Plex Mono', 'Newsreader'].every(family => faces.includes(family)),
+          JSON.stringify({name, faces}));
         // A label never runs into the column beside it: one 24px mono character (14.4px at the
         // deck's design size) is the least space that still reads as two words.
         const labelled = await page.evaluate(() => [...document.querySelectorAll('[data-label-column] > div')].map(row => {
@@ -44,6 +49,65 @@ const {pathToFileURL} = require('node:url');
             JSON.stringify({name, media, labels}));
         };
         await checkBar('screen');
+        // On every slide: small text that wraps keeps its lines apart, an opened swap panel
+        // overlays its block, stays on the slide, insets its text and covers none, and the slide
+        // carrying the Telegram brief holds all of it.
+        const faults = await page.evaluate(() => {
+          const stage = document.querySelector('deck-stage');
+          const found = [];
+          const rectsOf = node => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return [...range.getClientRects()].filter(r => r.width > 0.5);
+          };
+          const textsOf = root => {
+            const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            const texts = [];
+            for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+              if (n.textContent.trim() && n.parentElement.checkVisibility({visibilityProperty: true})) texts.push(n);
+            }
+            return texts;
+          };
+          const meets = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+          [...stage.children].forEach((slide, i) => {
+            stage.goTo(i);
+            const box = slide.getBoundingClientRect();
+            const scale = box.width / slide.offsetWidth;
+            const fault = (kind, text) => found.push({slide: i + 1, kind, text: text.trim().slice(0, 40)});
+            for (const node of textsOf(slide)) {
+              const size = parseFloat(getComputedStyle(node.parentElement).fontSize);
+              const tops = rectsOf(node).map(r => r.top).sort((a, b) => a - b);
+              const second = tops.find(t => t - tops[0] > 2);
+              if (size <= 30 && second && (second - tops[0]) / scale < 1.15 * size) fault('lines touch', node.textContent);
+            }
+            if (slide.dataset.label === 'How to read' && slide.scrollHeight > slide.clientHeight + 1) {
+              fault('brief does not fit', slide.dataset.label);
+            }
+            for (const details of slide.querySelectorAll('details')) {
+              details.open = true;
+              const panel = details.querySelector('summary + div');
+              // Picked by markup, so a swap rule that stops applying fails instead of skipping.
+              if (details.matches('[data-swap] > details')) {
+                if (getComputedStyle(panel).position !== 'absolute') fault('panel does not overlay', panel.textContent);
+                const p = panel.getBoundingClientRect();
+                if (p.top < box.top) fault('panel leaves its slide', panel.textContent);
+                // 14px is about one mono character at the deck's design size.
+                if (textsOf(panel).flatMap(rectsOf).some(r => (r.left - p.left) / scale < 14)) {
+                  fault('panel text touches its border', panel.textContent);
+                }
+                for (const node of textsOf(slide)) {
+                  if (!panel.contains(node) && rectsOf(node).some(r => meets(r, p))) fault('panel covers text', node.textContent);
+                }
+              }
+              details.open = false;
+            }
+          });
+          if (!stage.querySelector(':scope > [data-label="How to read"]')) found.push({kind: 'no brief slide'});
+          stage.goTo(0);
+          return found;
+        });
+        assert.deepEqual(faults, [], name);
         // Force a long section so this remains a regression even when samples shorten.
         await page.evaluate(() => {
           const stage = document.querySelector('deck-stage');

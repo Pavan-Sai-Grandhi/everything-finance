@@ -1,8 +1,8 @@
 /* everything-finance report deck — "Desk" design system.
  * Tokens, base reset, and the disclosure/swap/gap primitives.
- * Every slide carries its own inline styles (the mock is the pixel spec); this file
- * holds only what the mock's <style> block held — the shared vocabulary the slides draw on.
- * Values are copied verbatim from the design mocks — do not re-derive them. */
+ * Every slide carries its own inline styles (the mock is the pixel spec); this file holds
+ * the shared vocabulary the slides draw on. Its tokens are the design mocks' values — do not
+ * re-derive them. */
 :root{
   --paper:#FCFAF6; --paper2:#F5F2EA; --card:#FFFFFF;
   --ink:#1C1F23; --ink2:#4A4F56; --ink3:#837D74; --inkdark:#17191C;
@@ -18,7 +18,8 @@
   --pad-x:96px; --pad-top:56px; --pad-bottom:48px; --gap-title:28px; --gap-item:26px;
 }
 *{box-sizing:border-box;}
-body{margin:0;background:#17191C;font-family:var(--serif);}
+/* The bundled Newsreader's own line height is 1em, so wrapped text with none set would touch. */
+body{margin:0;background:#17191C;font-family:var(--serif);line-height:1.2;}
 a{color:var(--accent);text-decoration:none;border-bottom:1px solid #B9C7D8;}
 a:hover{color:var(--ink);border-bottom-color:var(--ink);}
 
@@ -28,6 +29,7 @@ a:hover{color:var(--ink);border-bottom-color:var(--ink);}
 details{position:relative;}
 details > summary{list-style:none;cursor:pointer;}
 details > summary::-webkit-details-marker{display:none;}
+details > summary + div{padding:0 0 26px;}
 [data-swap]{position:relative;}
 [data-swap]:has(details[open]) [data-swap-main]{visibility:hidden;}
 [data-swap]:has(details[open]) > details > summary + div{

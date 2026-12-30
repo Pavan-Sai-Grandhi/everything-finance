@@ -252,7 +252,7 @@ def value_build(rows):
     `rows` = [{label, value, left_pct, width_pct, color}]. Reference: mock slide 08."""
     out = []
     for r in rows:
-        out.append('<div style="display:grid;grid-template-columns:230px 1fr 130px;align-items:center;'
+        out.append('<div style="display:grid;grid-template-columns:260px 1fr 130px;column-gap:20px;align-items:center;'
                    'padding:20px 0;border-bottom:1px solid var(--rule);">'
                    '<span style="' + _MONO + f'font-size:24px;letter-spacing:.1em;color:{INK2};">{_e(r["label"])}</span>'
                    '<div style="position:relative;height:34px;">'
