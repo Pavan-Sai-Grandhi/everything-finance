@@ -2,7 +2,7 @@
 name: daily-brief
 description: Morning market one-pager — index levels and tone, a market-moving news digest, sector leaders/laggards, the open-alert inbox and any actions due, a strictly-capped opportunities shortlist, watchlist filings and news, and open-position health — formatted for Telegram. Use when the user asks for the daily brief, morning summary, "what's the market doing", "anything I should know today", or wants a pre-market/post-market rundown.
 argument-hint: "[optional: 'send' to push to Telegram immediately]"
-allowed-tools: Read, Write, mcp__indmoney__*, mcp__plugin_everything-finance_indmoney__*, mcp__kite__*, mcp__plugin_everything-finance_kite__*, mcp__upstox__*, mcp__plugin_everything-finance_upstox__*, mcp__finance-market__*, mcp__plugin_everything-finance_finance-market__*, mcp__finance-company__*, mcp__plugin_everything-finance_finance-company__*, mcp__finance-personal__resolve_holdings, mcp__plugin_everything-finance_finance-personal__resolve_holdings, mcp__finance-workflow__*, mcp__plugin_everything-finance_finance-workflow__*
+allowed-tools: Read, Write, mcp__indmoney__*, mcp__plugin_everything-finance_indmoney__*, mcp__kite__*, mcp__plugin_everything-finance_kite__*, mcp__upstox__*, mcp__plugin_everything-finance_upstox__*, mcp__finance-market__*, mcp__plugin_everything-finance_finance-market__*, mcp__finance-company__*, mcp__plugin_everything-finance_finance-company__*, mcp__finance-personal__resolve_holdings, mcp__plugin_everything-finance_finance-personal__resolve_holdings, mcp__finance-personal__check_trade, mcp__plugin_everything-finance_finance-personal__check_trade, mcp__finance-workflow__*, mcp__plugin_everything-finance_finance-workflow__*
 ---
 
 # Daily Brief
@@ -43,8 +43,9 @@ These become the fields of the `report.json` projection.
 4. **Alerts and actions**: the inbox the rest of the plugin fills.
    1. `manage_alerts(action="evaluate")`: it checks every completed close since each alert was set,
       so a crossing on a day without a brief still fires. Print fired alerts with their
-      `fired_on`, `fired_close` and `action.text`, then the `triggered` alerts still awaiting
-      dismissal from the list.
+      `fired_on`, `fired_close` and `action.text` (with `fired_level` and `restated_for` when
+      present), then the `triggered` alerts still awaiting dismissal from the list, and every gap
+      that holds an alert.
    2. List due date alerts (`sip_due`, `reanalyze_due`, `revalidate_due`, `rebalance_due`).
    3. For a `check` alert, print its `action.suggest` command for the user to run.
    4. Lead with `severity: act`. Dismissing and snoozing are `alert-manager`'s job.
@@ -64,9 +65,14 @@ These become the fields of the `report.json` projection.
 7. **Position health**: for every open position, decision-source price against the personal
    average, stop and target, distance to stop in %, the sourced day move, and the state from the
    method, plus **NEEDS-ATTENTION** for an act-on filing today or an adverse day move above 5%.
-   Stops and targets come from the watchlist `positions` block or a trade-idea artifact. Lead with
-   what needs attention; no new trade advice. A live position with no rationale artifact gets a
-   note that `/trade-tracker` can pair it.
+   Stops and targets come from the watchlist `positions` block or a trade-idea artifact, and are
+   never compared as written: `check_trade` reads them across bonuses and splits, so take the
+   stop, target and any exit or `REVIEW` from it. For a watchlist row with no artifact, write the
+   row as a YAML trade file, `<TICKER>.yml` in the artifacts `tmp/daily-brief/` directory
+   (`symbol` from `ticker`, `status: open`, `created` and `entry_date` from `entry_date`,
+   `fill_avg` from `entry`, `plan.stop` from `sl`, `plan.target` from `target`, `sizing.qty` from
+   `qty`), and check that. Lead with what needs attention; no new trade advice. A live position
+   with no rationale artifact gets a note that `/trade-tracker` can pair it.
 8. **One thing**: the single most decision-relevant item today, in one sentence.
 
 Tone: factual and compressed; every line carries a number or names an action. "Markets remained

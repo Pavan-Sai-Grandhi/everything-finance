@@ -123,8 +123,10 @@ def run_insurance_math(calculation: str, inputs: dict | None = None) -> dict:
 
 @SERVER.tool(
     description="Re-validate one open trade against the plan that opened it and return "
-                "HOLD or an EXIT_* verdict with its reason: stop breached, thesis "
-                "invalidation fired, target reached, or time stop. `trade` is the path to "
+                "HOLD, REVIEW or an EXIT_* verdict with its reason: stop breached, thesis "
+                "invalidation fired, target reached, or time stop. The file's levels and fill "
+                "are read across later NSE bonuses and splits (`restated`); REVIEW means one "
+                "could not be read or confirmed. `trade` is the path to "
                 "a trade-idea YAML. Pass the broker's actual fill as `entry` (default: the "
                 "recorded fill_avg) and the quantity still held as `qty`. A personal `ltp` "
                 "values unrealized P&L only; exit decisions use market price history. "

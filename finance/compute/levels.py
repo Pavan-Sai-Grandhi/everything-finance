@@ -1,0 +1,140 @@
+"""A stored price level read in the share terms of the bars it is compared with.
+
+A stop, target, alert level or fill price is written in the share terms of its day. From the
+ex-date of an NSE bonus or split the price is lower by that ratio with nothing traded, and Yahoo
+restates its history for it: usually all of it, sometimes only from a later date, now and then
+from before the ex-date. So each bar is in the old terms or the new, and the level has to match
+the bar it meets.
+
+The one definition, read by the trade check and the alerts. A stored value is never rewritten.
+Demergers are not restated, because NSE states no ratio for them.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from finance import breaks
+from finance.sources import filings, prices
+from finance.spine import norm_symbol
+
+# A jump this close before an ex-date is Yahoo applying it early; one further back is a move.
+# The earliest seen is nine days.
+EARLY_DAYS = 30
+
+
+def india_today():
+    return datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
+
+
+@dataclass(frozen=True)
+class Reading:
+    """How one level is to be read. `held` says why it cannot be compared at all, `unverified`
+    that NSE's list could not be read, so a crossing is not yet evidence."""
+
+    # (ex_date, subject, factor, step, stepped): bars before `step` still carry `stepped` of the
+    # factor in their own prices; "" means every bar is already in the new terms.
+    changes: tuple = ()
+    held: str | None = None
+    unverified: str | None = None
+
+    def factor(self, day=None):
+        """What to multiply the level by for the bar of `day`; None is the newest terms."""
+        out = 1.0
+        for _, _, factor, step, stepped in self.changes:
+            out *= factor / stepped if day and step and day < step else factor
+        return out
+
+    def at(self, level, day=None):
+        factor = self.factor(day)
+        # To the paisa, as Yahoo rounds its restated prices, so an exact touch stays one.
+        return level if factor == 1 else round(level * factor, 2)
+
+    @property
+    def actions(self):
+        return [{"ex_date": ex, "subject": subject, "factor": round(factor, 6)}
+                for ex, subject, factor, _, _ in self.changes]
+
+    @property
+    def note(self):
+        return "; ".join(f"{subject}, ex {ex}" for ex, subject, _, _, _ in self.changes)
+
+
+def read(symbol, set_on, today, dates=None, found=()):
+    """The reading of a level written on `set_on` (ISO, None if unknown) for `symbol`.
+
+    `dates` are the sorted sessions of the series it will be compared with and `found` that
+    series' price breaks, or None when the series cannot show them. Without `dates` only the
+    newest share terms are read, for showing a level rather than comparing it.
+    """
+    if set_on and set_on >= today:
+        return Reading()
+    symbol = norm_symbol(symbol)
+    if prices.yf_ticker(symbol) != f"{symbol}.NS":
+        return Reading()
+    listed, gap = filings.price_actions()
+    if gap:
+        return Reading(unverified=f"NSE's list of bonuses and splits could not be read ({gap})")
+    start = set_on or (dates[0] if dates else today)
+    by_day = {}
+    for action in listed.get(symbol, []):
+        if action["factor"] is not None and action["ex_date"] > start:
+            by_day.setdefault(action["ex_date"], []).append(action)
+    changes = []
+    for ex, group in sorted(by_day.items()):
+        factor = math.prod(a["factor"] for a in group)
+        subject = "; ".join(dict.fromkeys(a["subject"] for a in group))
+        name = f"{subject} (ex {ex})"
+        if set_on is None:
+            if ex <= today:
+                return Reading(held=f"the date this level was written is unknown, and {name} came after "
+                                    "the price history starts")
+            continue
+        if not dates:
+            if ex <= today:
+                changes.append((ex, subject, factor, "", factor))
+            continue
+        ex_session = next((d for d in dates if d >= ex), None)
+        if found is None:
+            if dates[0] < ex:
+                return Reading(held=f"the price file has no open column, so it cannot show which bars "
+                                    f"already carry {name}")
+            changes.append((ex, subject, factor, "", factor))
+            continue
+        # A bonus and a split sharing an ex-date move the price by their product, and Yahoo can
+        # have restated only one of them.
+        candidates = {factor, *(a["factor"] for a in group)}
+        early = (date.fromisoformat(ex) - timedelta(days=EARLY_DAYS)).isoformat()
+        steps, stray = [], []
+        for brk in found:
+            action = brk["action"]
+            if (brk["date"] > (ex_session or dates[-1])
+                    or (action["ex_date"] != ex if action else brk["date"] < early)):
+                continue
+            ratio = 1 + brk["gap_pct"] / 100
+            nearest = min(candidates, key=lambda c: abs(ratio / c - 1))
+            if abs(ratio / nearest - 1) < breaks.ACTION_TOLERANCE:
+                steps.append((brk["date"], nearest))
+            elif brk["date"] > set_on:
+                stray.append(brk["date"])
+        if stray:
+            return Reading(held=f"the price jumps on {stray[0]} by an amount that {name} does not explain")
+        if len(steps) > 1:
+            return Reading(held=f"the price steps more than once for {name}")
+        if ex_session is None:
+            if ex <= today:
+                return Reading(held=f"{name} is effective, and the price history has no session from "
+                                    "the ex-date yet")
+            if steps:
+                return Reading(held=f"Yahoo's prices show {name} from {steps[0][0]}, before the ex-date")
+            continue
+        step, stepped = steps[0] if steps else ("", factor)
+        # From 1 January is Yahoo's late application, made after the ex-date; any other early
+        # date may already have been on screen when the level was written.
+        if step and step <= set_on < ex and step != next(d for d in dates if d[:4] == ex[:4]):
+            return Reading(held=f"the level was written after Yahoo's prices moved for {name} on {step} "
+                                "and before the ex-date, so its share terms are unknown")
+        changes.append((ex, subject, factor, step, stepped))
+    return Reading(changes=tuple(changes))

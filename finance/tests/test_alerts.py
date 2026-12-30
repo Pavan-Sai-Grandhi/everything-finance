@@ -6,7 +6,11 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from finance.compute import alerts
+from finance.sources import filings
 from finance.tests.harness import check, summary
+
+# Offline: NSE lists no bonus or split for the names used here. test_levels.py owns those cases.
+filings.price_actions = lambda: ({}, None)
 
 
 def _isolated():

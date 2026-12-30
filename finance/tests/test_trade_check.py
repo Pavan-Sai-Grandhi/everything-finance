@@ -5,7 +5,11 @@ import os, sys, tempfile, textwrap
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 from finance.compute import trade_check
+from finance.sources import filings
 from finance.tests.harness import check, summary
+
+# Offline: NSE lists no bonus or split for the names used here. test_levels.py owns those cases.
+filings.price_actions = lambda: ({}, None)
 
 D = tempfile.mkdtemp()
 

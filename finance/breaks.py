@@ -8,8 +8,8 @@ indicator, trade or return is carried across one.
 
 The one definition. `prices.py` marks the sessions and restates its adjusted series; indicators
 and signals, both backtests, basket indices, close series and the trade check's averages cut at
-the breaks left. Stored stop, target and alert levels are compared with the unadjusted series,
-which is not restated. Dependency-free, like `caps.py`.
+the breaks left. Stored stop, target and alert levels are not cut: `compute/levels.py` reads them
+against the unadjusted series, which is not restated. Dependency-free, like `caps.py`.
 """
 import math
 from datetime import date, timedelta

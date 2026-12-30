@@ -15,7 +15,8 @@ call per operation.
 ## Operations
 
 - **list**: `action: "list"`. Open alerts come back severity-first (act, watch, info); present
-  them grouped by subject. `subject: "<TICKER>"` narrows to one name.
+  them grouped by subject. `subject: "<TICKER>"` narrows to one name. Show a price alert with
+  `restated` at that level, and one with `held` with its reason.
 - **dismiss `<id>`**: `action: "dismiss"`, `alert_id`. Marks it done; its log keeps the history.
 - **snooze `<id> <YYYY-MM-DD>`**: `action: "snooze"`, `alert_id`, `until`. Hidden from the brief
   until that date.
