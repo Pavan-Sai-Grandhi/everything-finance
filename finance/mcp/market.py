@@ -37,9 +37,10 @@ def get_quote(symbol: str, fresh: bool = False) -> dict:
 @SERVER.tool(
     description="End-of-day OHLCV candles for one NSE symbol from Yahoo Finance — the "
                 "price series every indicator, backtest and signal in the plugin is "
-                "computed from. period: 1mo|3mo|6mo|1y|2y|5y|10y|max. `breaks` lists the sessions "
-                "whose price is not comparable with the close before (a demerger, a bonus or "
-                "split Yahoo has not applied there, or any opening gap over "
+                "computed from. period: 1mo|3mo|6mo|1y|2y|5y|10y|max. With `adjusted`, a bonus or split "
+                "Yahoo left out of earlier bars is restated by its NSE ratio and listed in "
+                "`restated`. `breaks` lists the sessions whose price is not comparable with the "
+                "close before (a demerger, a bonus or split not restated, or any opening gap over "
                 f"{_breaks.MAX_GAP:.0%}, which a real move can make); compare nothing across one."
 )
 def get_history(symbol: str, period: str = "1y", adjusted: bool = False,

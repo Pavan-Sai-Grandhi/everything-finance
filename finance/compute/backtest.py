@@ -38,7 +38,7 @@ CAVEATS = [
     "quantity is sized at the signal close; next-open gaps can exceed the planned risk budget",
     "each account covers its available price window; compare dates before comparing returns",
     "positions still open at the end are marked in equity, not forced into closed-trade expectancy; unpaid exit costs are excluded",
-    f"a price break (demerger, a bonus or split the price still shows, or any opening gap over {breaks.MAX_GAP:.0%}, which a real move can make) restarts indicators; a position open into one is marked at the close before it and left out of closed trades",
+    f"a price break (demerger, a bonus or split not restated, or any opening gap over {breaks.MAX_GAP:.0%}, which a real move can make) restarts indicators; a position open into one is marked at the close before it and left out of closed trades",
     "tests the spec's mechanical entry/exit only — not the fundamental gate "
     "or discretionary S/R reads",
 ]

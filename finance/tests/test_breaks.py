@@ -2,7 +2,8 @@
 """Offline tests for price breaks: which sessions are marked, and what never crosses one.
 
 Intent, as requested: Yahoo leaves some demergers and bonuses unadjusted, so the engine flags
-such price jumps and does not signal across them.
+such price jumps and does not signal across them. Where an NSE bonus or split ratio accounts for
+a jump, the earlier bars are restated by it instead of cut; demergers stay cut.
 """
 import contextlib
 import math
@@ -97,46 +98,110 @@ YAHOO = {
         ('2017-07-05', 132.95, 133.25, 131.07, 131.98, 119.124214, 3755496),
         ('2017-07-06', 132.2, 149.2, 131.2, 146.95, 132.641037, 34800662),
     ],
+    # Demerger, ex 14 Oct 2025.
+    "TMPV": [
+        ('2025-09-19', 713.5, 713.5, 704.95, 707.45, 701.629761, 12127319),
+        ('2025-09-22', 709.0, 712.0, 694.85, 696.25, 690.521912, 9688597),
+        ('2025-09-23', 701.8, 707.8, 697.0, 701.35, 695.579956, 11904667),
+        ('2025-09-24', 700.5, 703.3, 681.3, 682.95, 677.33136, 13252215),
+        ('2025-09-25', 669.9, 675.0, 655.3, 664.3, 658.834778, 24687611),
+        ('2025-09-26', 666.0, 680.35, 662.35, 672.9, 667.364014, 15780434),
+        ('2025-09-29', 684.0, 685.0, 670.0, 672.5, 666.967285, 13014474),
+        ('2025-09-30', 672.0, 683.5, 666.65, 680.2, 674.603943, 15001606),
+        ('2025-10-01', 681.0, 720.0, 679.2, 718.35, 712.440063, 30163206),
+        ('2025-10-03', 718.5, 739.7, 715.0, 716.1, 710.208557, 27786917),
+        ('2025-10-06', 718.0, 718.5, 703.95, 712.65, 706.786987, 10333314),
+        ('2025-10-07', 712.65, 712.9, 697.15, 698.05, 692.307068, 13099357),
+        ('2025-10-08', 694.9, 702.0, 679.0, 681.55, 675.942871, 16568975),
+        ('2025-10-09', 684.6, 685.0, 668.8, 681.1, 675.496521, 16202851),
+        ('2025-10-10', 684.8, 688.6, 666.9, 678.95, 673.364258, 16069904),
+        ('2025-10-13', 679.0, 679.4, 658.1, 660.75, 655.313965, 33288645),
+        ('2025-10-14', 400.0, 421.55, 376.3, 395.45, 392.196625, 52267874),
+        ('2025-10-15', 403.0, 403.0, 388.0, 390.85, 387.63446, 26953559),
+        ('2025-10-16', 395.45, 400.45, 389.55, 396.8, 393.535492, 21983752),
+        ('2025-10-17', 396.8, 402.5, 392.25, 396.6, 393.337158, 16564547),
+        ('2025-10-20', 400.05, 403.4, 396.6, 399.75, 396.461243, 10471672),
+        ('2025-10-21', 402.8, 403.4, 400.05, 401.85, 398.543976, 3449156),
+        ('2025-10-23', 407.5, 408.9, 403.6, 405.85, 402.511047, 14126009),
+        ('2025-10-24', 406.95, 408.5, 401.0, 403.3, 399.982025, 6311744),
+        ('2025-10-27', 404.0, 411.4, 403.65, 410.05, 406.676483, 10699376),
+        ('2025-10-28', 411.3, 414.15, 408.55, 411.5, 408.114563, 10332279),
+        ('2025-10-29', 412.5, 415.0, 407.05, 411.35, 407.96582, 8485023),
+        ('2025-10-30', 412.7, 419.0, 408.1, 412.45, 409.056763, 8783965),
+        ('2025-10-31', 414.05, 417.5, 409.05, 410.0, 406.626923, 8012169),
+        ('2025-11-03', 414.0, 417.85, 410.1, 417.0, 413.569305, 8952229),
+        ('2025-11-04', 417.4, 417.5, 405.1, 406.5, 403.155701, 8889004),
+        ('2025-11-06', 407.15, 409.7, 405.4, 407.85, 404.494598, 6862359),
+        ('2025-11-07', 406.7, 407.2, 401.45, 405.7, 402.362305, 6930046),
+        ('2025-11-10', 406.0, 412.95, 406.0, 410.45, 407.073212, 7913640),
+        ('2025-11-11', 412.55, 413.7, 402.65, 407.6, 404.246674, 8120946),
+        ('2025-11-12', 407.6, 411.4, 401.9, 402.15, 398.841492, 12940220),
+    ],
+    # Bonus 1:1 and a split from Rs 2 to Re 1, both ex 5 Mar 2024, applied from 1 Jan 2024.
+    "CGCL": [
+        ('2023-12-27', 768.05, 794.5, 765.05, 777.2, 775.255859, 161060),
+        ('2023-12-28', 773.1, 780.0, 767.75, 771.55, 769.619995, 50213),
+        ('2023-12-29', 766.5, 775.8, 765.1, 769.65, 767.724792, 39669),
+        ('2024-01-01', 191.2, 196.25, 191.2, 193.73, 193.240402, 159768),
+        ('2024-01-02', 194.7, 195.29, 192.07, 192.93, 192.442398, 196008),
+        ('2024-01-03', 192.93, 195.1, 192.32, 193.86, 193.377563, 140060),
+        ('2024-01-04', 193.86, 193.86, 191.39, 193.18, 192.691788, 141192),
+    ],
+    # Split from Rs 10 to Rs 5, ex 7 Dec 2017: Yahoo left 6 Dec alone on the old share basis.
+    "NBIFIN": [
+        ('2017-12-04', 1284.0, 1284.0, 1235.5, 1264.32, 1263.010254, 526),
+        ('2017-12-05', 1263.5, 1277.0, 1253.0, 1276.5, 1275.172607, 90),
+        ('2017-12-06', 2507.05, 2625.0, 2507.05, 2602.65, 2599.943604, 356),
+        ('2017-12-07', 1347.9, 1561.0, 1305.0, 1471.7, 1470.169556, 1061),
+        ('2017-12-08', 1488.35, 1520.0, 1378.0, 1482.55, 1481.008423, 407),
+        ('2017-12-11', 1594.0, 1594.0, 1345.6, 1424.0, 1422.519287, 312),
+        ('2017-12-12', 1484.8, 1484.8, 1311.0, 1318.1, 1316.729492, 340),
+    ],
 }
-# The week around TRENT's break, for stocks with none in it.
-NEW_YEAR = {
+# The sessions around TMPV's demerger, for stocks with no break in them.
+AROUND_DEMERGER = {
     "IRFC": [
-        ('2025-12-29', 135.0, 137.17, 125.75, 126.35, 123.155045, 80360842),
-        ('2025-12-30', 126.35, 126.67, 123.66, 124.59, 121.439545, 29253088),
-        ('2025-12-31', 124.95, 127.5, 124.39, 124.62, 121.468788, 27013969),
-        ('2026-01-01', 125.31, 126.22, 124.01, 125.79, 122.609207, 16340819),
-        ('2026-01-02', 126.45, 128.95, 125.59, 128.48, 125.231178, 25385604),
+        ('2025-10-09', 124.91, 125.35, 123.81, 125.07, 120.884285, 5774638),
+        ('2025-10-10', 125.07, 127.2, 124.72, 126.5, 122.266426, 7690307),
+        ('2025-10-13', 125.05, 126.1, 124.69, 125.5, 121.299896, 6065989),
+        ('2025-10-14', 125.5, 126.48, 124.0, 124.52, 120.352692, 6665155),
+        ('2025-10-15', 125.4, 128.51, 124.3, 124.88, 120.700645, 17482919),
     ],
     "CDSL": [
-        ('2025-12-29', 1482.7, 1484.0, 1460.4, 1463.5, 1450.270874, 1145867),
-        ('2025-12-30', 1459.0, 1466.9, 1421.0, 1433.9, 1420.938477, 2130446),
-        ('2025-12-31', 1436.0, 1456.0, 1435.0, 1443.6, 1430.550781, 1144940),
-        ('2026-01-01', 1443.7, 1452.0, 1436.0, 1446.2, 1433.127197, 681478),
-        ('2026-01-02', 1446.2, 1467.8, 1440.9, 1466.6, 1453.342896, 1061313),
+        ('2025-10-09', 1539.7, 1564.8, 1528.5, 1558.6, 1544.51123, 1698777),
+        ('2025-10-10', 1555.0, 1611.0, 1555.0, 1605.3, 1590.789185, 3338032),
+        ('2025-10-13', 1601.0, 1628.0, 1597.6, 1619.4, 1604.761719, 3364466),
+        ('2025-10-14', 1627.0, 1661.2, 1600.3, 1606.5, 1591.978271, 2945797),
+        ('2025-10-15', 1610.0, 1635.9, 1603.0, 1622.0, 1607.338135, 1672560),
     ],
     "SIEMENS": [
-        ('2025-12-29', 3100.9, 3108.3, 3050.0, 3054.3, 3039.364746, 157194),
-        ('2025-12-30', 3056.1, 3063.5, 2993.4, 3029.5, 3014.685791, 406282),
-        ('2025-12-31', 3045.0, 3080.0, 3031.6, 3063.3, 3048.320557, 114705),
-        ('2026-01-01', 3072.0, 3095.7, 3050.2, 3091.3, 3076.183594, 68164),
-        ('2026-01-02', 3094.8, 3117.2, 3058.4, 3097.7, 3082.552246, 283939),
+        ('2025-10-09', 3205.2, 3225.0, 3170.0, 3178.4, 3162.857666, 129907),
+        ('2025-10-10', 3178.0, 3201.8, 3140.0, 3147.4, 3132.009277, 234596),
+        ('2025-10-13', 3147.3, 3147.4, 3022.7, 3077.5, 3062.451172, 622559),
+        ('2025-10-14', 3080.0, 3119.9, 3063.5, 3107.3, 3092.105469, 364449),
+        ('2025-10-15', 3111.0, 3145.0, 3097.0, 3118.6, 3103.350342, 208170),
     ],
 }
-
-
-# The sessions before TRENT's readings above: enough for a 20-session volume average before the break.
-TRENT_NOVEMBER = [
-    ('2025-11-21', 4397.0, 4397.0, 4355.0, 4359.1, 4352.667969, 411274),
-    ('2025-11-24', 4370.0, 4370.0, 4299.0, 4310.9, 4304.539062, 1144110),
-    ('2025-11-25', 4310.9, 4319.5, 4235.8, 4243.9, 4237.638184, 1019740),
-    ('2025-11-26', 4246.5, 4352.6, 4246.5, 4292.4, 4286.066406, 804098),
-    ('2025-11-27', 4305.5, 4320.1, 4244.0, 4266.1, 4259.805176, 669342),
-    ('2025-11-28', 4276.1, 4283.2, 4236.8, 4250.4, 4244.128418, 549814),
-    ('2025-12-01', 4270.0, 4285.0, 4199.9, 4215.9, 4209.679199, 542859),
-    ('2025-12-02', 4218.1, 4239.6, 4203.0, 4226.5, 4220.263672, 491997),
-    ('2025-12-03', 4226.0, 4226.3, 4158.0, 4188.2, 4182.020508, 709367),
-    ('2025-12-04', 4188.1, 4234.8, 4161.1, 4215.8, 4209.579102, 427254),
-    ('2025-12-05', 4215.0, 4225.0, 4165.0, 4183.1, 4176.927734, 679735),
+# The sessions before TMPV's run above.
+TMPV_EARLIER = [
+    ('2025-08-25', 683.75, 688.9, 680.3, 686.8, 681.149658, 6429311),
+    ('2025-08-26', 686.8, 686.95, 678.3, 681.65, 676.042053, 7496633),
+    ('2025-08-28', 679.9, 680.9, 667.8, 675.45, 669.893066, 9466045),
+    ('2025-08-29', 675.45, 681.15, 668.0, 669.0, 663.496094, 8201917),
+    ('2025-09-01', 671.3, 691.5, 670.55, 690.15, 684.472107, 7644947),
+    ('2025-09-02', 690.15, 694.65, 681.65, 684.4, 678.769409, 7854694),
+    ('2025-09-03', 688.0, 693.45, 685.0, 692.05, 686.356445, 6094892),
+    ('2025-09-04', 705.9, 706.35, 685.7, 687.5, 681.843933, 13439418),
+    ('2025-09-05', 690.9, 697.35, 683.1, 691.7, 686.009338, 6692975),
+    ('2025-09-08', 695.0, 722.0, 694.05, 719.5, 713.580627, 20531027),
+    ('2025-09-09', 721.15, 722.25, 713.5, 715.55, 709.663147, 9409853),
+    ('2025-09-10', 717.65, 720.0, 702.7, 709.1, 703.266174, 10363493),
+    ('2025-09-11', 710.2, 712.0, 704.55, 705.85, 700.042908, 5530633),
+    ('2025-09-12', 708.0, 718.9, 707.35, 715.25, 709.365601, 8252416),
+    ('2025-09-15', 715.3, 721.95, 711.55, 712.9, 707.034973, 6007524),
+    ('2025-09-16', 715.0, 719.7, 705.0, 713.25, 707.38208, 9765743),
+    ('2025-09-17', 715.0, 722.95, 714.3, 719.15, 713.233521, 11872451),
+    ('2025-09-18', 722.0, 725.25, 707.6, 711.2, 705.348938, 12199357),
 ]
 
 
@@ -153,11 +218,15 @@ NSE = [
     _nse("AARTIIND", "19-Oct-2022", "Demerger"),
     _nse("IRFC", "22-Aug-2024", "Dividend - Rs 0.70 Per Share"),
     _nse("CDSL", "23-Aug-2024", "Bonus 1:1"),
+    _nse("TMPV", "14-Oct-2025", "Demerger"),
+    _nse("CGCL", "05-Mar-2024", "Bonus 1:1"),
+    _nse("CGCL", "05-Mar-2024", "Face Value Split (Sub-Division) - From Rs 2/- Per Share To Re 1/- Per Share"),
+    _nse("NBIFIN", "07-Dec-2017", "Face Value Split (Sub-Division) - From Rs 10/- Per Share To Rs 5/- Per Share"),
 ]
 
 
 @contextlib.contextmanager
-def market(until="9999", bars=YAHOO, nse_gap=None):
+def market(until="9999", bars=YAHOO, nse_gap=None, nse=NSE):
     """Yahoo and NSE replaced by the readings above; yields the NSE requests made."""
     asked = []
 
@@ -168,7 +237,7 @@ def market(until="9999", bars=YAHOO, nse_gap=None):
 
     def nse_json(url, referer):
         asked.append(url)
-        return ([], nse_gap) if nse_gap else (list(NSE), None)
+        return ([], nse_gap) if nse_gap else (list(nse), None)
 
     with tempfile.TemporaryDirectory() as root, \
          mock.patch.dict(os.environ, {"EVERYTHING_FINANCE_ARTIFACTS": root}), \
@@ -185,7 +254,7 @@ def test_what_is_marked():
     with market():
         history = {symbol: prices.history(symbol) for symbol in YAHOO}
         cached = prices.history("TRENT")
-    check("a bonus applied from 1 January is marked there", _days(history["TRENT"]) == ["2026-01-01"],
+    check("unadjusted, a bonus applied from 1 January is marked there", _days(history["TRENT"]) == ["2026-01-01"],
           history["TRENT"]["data"]["breaks"])
     check("one that moves the price 20% is marked too", _days(history["CONCOR"]) == ["2025-01-01"],
           history["CONCOR"]["data"]["breaks"])
@@ -198,7 +267,10 @@ def test_what_is_marked():
     check("the gap names the action and its ex-date",
           history["CONCOR"]["gaps"] == ["price break on 2025-01-01 (opened 20.1% below the previous close; "
                                         "NSE: Bonus 1:4, ex 2025-07-04): prices before it are not comparable "
-                                        "with later ones"], history["CONCOR"]["gaps"])
+                                        "with later ones; the adjusted series is restated across it"],
+          history["CONCOR"]["gaps"])
+    check("unadjusted, the source's prices stay", history["TRENT"]["data"]["candles"][16]["close"] == 4279.0,
+          history["TRENT"]["data"]["candles"][16])
     check("an unexplained break says so",
           any("no NSE corporate action explains it" in gap for gap in history["CDSL"]["gaps"]),
           history["CDSL"]["gaps"])
@@ -239,26 +311,127 @@ def test_what_a_subject_does_to_the_price():
             a is None if b is None else approx(a, b, 1e-9) for a, b in zip(got, factors)), got)
 
 
-def test_backtest_holds_nothing_across_a_break():
+def _bar(env, day):
+    return next(row for row in env["data"]["candles"] if row["date"] == day)
+
+
+def test_a_late_bonus_is_restated_not_cut():
+    with market():
+        first, cached = (prices.history("TRENT", adjusted=True) for _ in range(2))
+        concor = prices.history("CONCOR", adjusted=True)
+        cgcl = prices.history("CGCL", adjusted=True)
+    check("nothing is cut", first["data"]["breaks"] == [] and concor["data"]["breaks"] == [],
+          (first["data"]["breaks"], concor["data"]["breaks"]))
+    step = first["data"]["restated"]
+    check("the 1:2 bonus restates what is before 1 January",
+          [row["date"] for row in step] == ["2026-01-01"] and approx(step[0]["factor"], 2 / 3, 1e-9), step)
+    # 4272.686523 * 2/3 and 670540 * 3/2.
+    check("earlier prices are times the ratio and volume divided by it",
+          approx(_bar(first, "2025-12-31")["close"], 2848.458) and _bar(first, "2025-12-30")["volume"] == 1005810,
+          (_bar(first, "2025-12-31"), _bar(first, "2025-12-30")))
+    check("later bars are the source's", approx(_bar(first, "2026-01-01")["close"], 2860.706),
+          _bar(first, "2026-01-01"))
+    check("the day's cache holds the source's bars, restated once on each read",
+          cached["data"]["restated"] == step and cached["data"]["candles"] == first["data"]["candles"], cached["gaps"])
+    check("the gap says the figures are not the source's",
+          concor["gaps"] == ["prices before 2025-01-01 are restated by 0.8 and volume divided by it, for NSE: "
+                             "Bonus 1:4, ex 2025-07-04; Yahoo's bars jump 20.1% there"], concor["gaps"])
+    # 762.997375 * 0.8.
+    check("a bonus that moves the price 20% is restated", approx(_bar(concor, "2024-12-31")["close"], 610.398),
+          _bar(concor, "2024-12-31"))
+    # 767.724792 / 4.
+    check("a bonus and a split listed as two rows of one ex-date restate by their product",
+          cgcl["data"]["breaks"] == [] and approx(_bar(cgcl, "2023-12-29")["close"], 191.931),
+          (cgcl["data"]["breaks"], _bar(cgcl, "2023-12-29")))
+
+
+def test_two_ex_dates_of_one_year_on_one_january_jump():
+    # CGCL's two rows as a company filing them on separate dates would list them.
+    nse = [row for row in NSE if row["symbol"] != "CGCL"] + [
+        _nse("CGCL", "05-Mar-2024", "Bonus 1:1"),
+        _nse("CGCL", "14-Jun-2024", "Face Value Split (Sub-Division) - From Rs 2/- Per Share To Re 1/- Per Share")]
+    with market(nse=nse):
+        env = prices.history("CGCL", adjusted=True)
+    check("both ratios restate the one jump", env["data"]["breaks"] == []
+          and approx(_bar(env, "2023-12-29")["close"], 191.931), (env["data"], env["gaps"]))
+    check("both actions are named with their dates",
+          [row["action"] for row in env["data"]["restated"]] == [{
+              "ex_date": "2024-06-14",
+              "subject": "Bonus 1:1 (ex 2024-03-05); Face Value Split (Sub-Division) - From Rs 2/- Per Share "
+                         "To Re 1/- Per Share"}], env["data"]["restated"])
+
+
+def test_what_is_not_restated():
+    # AARTIIND's real 12.7% fall, listed as a 1:7 bonus: it matches, and is as large as a real gap.
+    small = [_nse("AARTIIND", "19-Oct-2022", "Bonus 1:7")]
+    with market(nse=small):
+        env = prices.history("AARTIIND", adjusted=True)
+    check("a ratio too small to tell from a real fall stays cut",
+          env["data"]["restated"] == [] and _days(env) == ["2022-10-19"]
+          and approx(_bar(env, "2022-10-18")["close"], 736.588), (env["data"], env["gaps"]))
+    # A demerger filed on the bonus's ex-date, as AHLEAST's was on 6 Oct 2022.
+    with market(nse=[*NSE, _nse("TRENT", "04-Jun-2026", "Demerger")]):
+        env = prices.history("TRENT", adjusted=True)
+    check("a bonus sharing its ex-date with a demerger stays cut",
+          env["data"]["restated"] == [] and _days(env) == ["2026-01-01"], (env["data"]["restated"], env["gaps"]))
+    with market():
+        env = prices.history("TMPV", adjusted=True)
+    check("a demerger stays cut", env["data"]["restated"] == [] and _days(env) == ["2025-10-14"],
+          (env["data"]["restated"], env["gaps"]))
+    with market(nse_gap="www.nseindia.com: HTTP 403"):
+        env = prices.history("TRENT", adjusted=True)
+    check("without NSE's ratios nothing is restated and the gap says so",
+          env["data"]["restated"] == [] and _days(env) == ["2026-01-01"]
+          and any("no bonus or split is restated" in gap for gap in env["gaps"]), env["gaps"])
+
+
+def test_a_ratio_stops_at_a_jump_nothing_explains():
+    with market():
+        env = prices.history("NBIFIN", adjusted=True)
+    step = env["data"]["restated"]
+    check("the split restates back to the unexplained jump",
+          [(row["date"], row["factor"], row["since"]) for row in step] == [("2017-12-07", 0.5, "2017-12-06")], step)
+    # 2599.943604 / 2 on 6 Dec; 5 Dec was already on the new share basis.
+    check("the bars the source had already adjusted are left alone",
+          approx(_bar(env, "2017-12-06")["close"], 1299.972) and approx(_bar(env, "2017-12-05")["close"], 1275.173),
+          (_bar(env, "2017-12-05"), _bar(env, "2017-12-06")))
+    check("that jump stays a break", _days(env) == ["2017-12-06"], env["data"]["breaks"])
+
+
+def test_the_engine_reads_through_a_restated_bonus():
     spec = {"name": "hold", "entry": {"signal": ["Close > 0"]},
             "exit": {"stop": "recent_swing_low", "target": "min_rrr", "min_rrr": 3, "time_stop_sessions": 100},
             "sizing": {"risk_per_trade_pct": 1.0}}
+    rank = {"name": "rot", "inputs": {"ranks": {"mom": {"score": [{"column": "roc6", "weight": 1}]}}},
+            "rotation": {"rank": "mom", "every": 100, "top_k": 1}}
     with market():
         frame, _ = prices.history_df("TRENT")
+        env = technicals.report("TRENT", features=["sma10"])
+        closes = prices.close_history("TRENT")
+        extras, _ = spec_inputs.build({"TRENT": frame}, rank, strategy.expressions(rank), 1)
     tested = backtest.run_symbol(frame, spec, "TRENT", 500000, 1.0)
-    check("no trade is entered before the break and exited after it",
-          not any(t["entry_date"] < "2026-01-01" <= t["exit_date"] for t in tested["trades"]), tested["trades"])
-    check("the position open into it is reported", tested["cut"] == ["2026-01-01"], tested["cut"])
-    equity = tested["equity"]
-    check("every session is still in the account curve", len(equity) == 38, len(equity))
-    check("the break moves no money", approx(equity["2026-01-01"], equity["2025-12-31"], 0.01),
-          (equity["2025-12-31"], equity["2026-01-01"]))
-    # (4279.0 / 4090.5) * (2523.67 / 2864.93) - 1: the two sides of the break chained.
-    check("buy and hold counts no loss at the break",
-          backtest.buy_and_hold(frame)["total_return_pct"] == -7.9, backtest.buy_and_hold(frame))
+    check("a backtest cuts no position", tested["cut"] == [], tested["cut"])
+    # 2519.943115 / (4084.464355 * 2/3) - 1.
+    check("buy and hold counts the 1 January move",
+          backtest.buy_and_hold(frame)["total_return_pct"] == -7.5, backtest.buy_and_hold(frame))
+    held, gaps = rotation.simulate({"TRENT": frame}, rank, extras, 500000, 0.00125)
+    check("a rotation book holds through it", held["trades"] == [] and held["open_positions"] == 1
+          and not any("price break" in gap for gap in gaps), (held["trades"], gaps))
+    curve = held["equity"]
+    check("the book moves with the day", 0.998 < curve["2026-01-01"] / curve["2025-12-31"] < 1.01,
+          (curve["2025-12-31"], curve["2026-01-01"]))
+    rows = {row["date"]: row for row in env["data"]["rows"]}
+    # Nine December closes times 2/3, and 2860.706055.
+    check("an average spans the bonus", approx(rows["2026-01-01"]["sma10"], 2800.755), rows["2026-01-01"]["sma10"])
+    check("a ranking has the whole history", closes["dates"][0] == "2025-12-08"
+          and approx(closes["closes"][0], 2722.976), (closes["dates"][:1], closes["closes"][:1]))
+    # 2860.706055 / (4272.686523 * 2/3) - 1.
+    reaction = spec_inputs.event_columns(frame, ["2025-12-31T16:00:00"], "res")
+    check("a results reaction on 1 January has its return", approx(reaction["res_ret"]["2026-01-01"], 0.43, 0.001),
+          reaction["res_ret"]["2026-01-01"])
 
 
-def test_backtest_run_names_the_position_it_cut():
+def test_backtest_run_names_the_restatement():
     spec_text = ("name: hold\nentry: {signal: ['Close > 0']}\n"
                  "exit: {stop: recent_swing_low, target: min_rrr, min_rrr: 3, time_stop_sessions: 100}\n"
                  "sizing: {risk_per_trade_pct: 1.0}\n")
@@ -267,25 +440,76 @@ def test_backtest_run_names_the_position_it_cut():
         with open(path, "w", encoding="utf-8") as stream:
             stream.write(spec_text)
         env = backtest.run(path, ["TRENT"], out=os.path.join(folder, "report"))
+    check("the restatement is a gap and no break is",
+          any(gap.startswith("TRENT: prices before 2026-01-01 are restated") for gap in env["gaps"])
+          and not any("price break" in gap for gap in env["gaps"]), env["gaps"])
+
+
+def test_trade_check_averages_restate_and_levels_do_not():
+    with market(until="2026-01-08"), tempfile.TemporaryDirectory() as folder:
+        trade = os.path.join(folder, "trade.yml")
+        with open(trade, "w", encoding="utf-8") as stream:
+            stream.write("symbol: TRENT\ndirection: long\nthesis_invalidation: ['close below 10 dma']\n")
+        average = trade_check.check(trade)["data"]
+    with market(), tempfile.TemporaryDirectory() as folder:
+        trade = os.path.join(folder, "trade.yml")
+        with open(trade, "w", encoding="utf-8") as stream:
+            stream.write("symbol: TRENT\ndirection: long\nentry_date: 2025-12-19\nplan: {target: 4300}\n")
+        level = trade_check.check(trade)["data"]
+    # Four December closes times 2/3 and six January closes average 2811.40.
+    check("an average over restated bars can fire", average["reasons"] ==
+          ["thesis invalidated: close 2660.27 is below 10-SMA (2811.40) — close below 10 dma"], average)
+    check("a stored level is read against the price traded that day", level["reasons"][0].startswith(
+        "TARGET reached on 2025-12-24: high 4313.30"), level["reasons"])
+
+
+def test_backtest_holds_nothing_across_a_break():
+    spec = {"name": "hold", "entry": {"signal": ["Close > 0"]},
+            "exit": {"stop": "recent_swing_low", "target": "min_rrr", "min_rrr": 3, "time_stop_sessions": 100},
+            "sizing": {"risk_per_trade_pct": 1.0}}
+    with market(bars={"TMPV": TMPV_EARLIER + YAHOO["TMPV"]}):
+        frame, _ = prices.history_df("TMPV")
+    tested = backtest.run_symbol(frame, spec, "TMPV", 500000, 1.0)
+    check("no trade is entered before the break and exited after it",
+          not any(t["entry_date"] < "2025-10-14" <= t["exit_date"] for t in tested["trades"]), tested["trades"])
+    check("the position open into it is reported", tested["cut"] == ["2025-10-14"], tested["cut"])
+    equity = tested["equity"]
+    check("every session is still in the account curve", len(equity) == 54, len(equity))
+    check("the break moves no money", approx(equity["2025-10-14"], equity["2025-10-13"], 0.01),
+          (equity["2025-10-13"], equity["2025-10-14"]))
+    # (655.313965 / 681.149658) * (398.841492 / 392.196625) - 1: the two sides of the break chained.
+    check("buy and hold counts no loss at the break",
+          backtest.buy_and_hold(frame)["total_return_pct"] == -2.2, backtest.buy_and_hold(frame))
+
+
+def test_backtest_run_names_the_position_it_cut():
+    spec_text = ("name: hold\nentry: {signal: ['Close > 0']}\n"
+                 "exit: {stop: recent_swing_low, target: min_rrr, min_rrr: 3, time_stop_sessions: 100}\n"
+                 "sizing: {risk_per_trade_pct: 1.0}\n")
+    with market(bars={"TMPV": TMPV_EARLIER + YAHOO["TMPV"]}), tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "hold.yml")
+        with open(path, "w", encoding="utf-8") as stream:
+            stream.write(spec_text)
+        env = backtest.run(path, ["TMPV"], out=os.path.join(folder, "report"))
     check("the break and the cut position are both gaps",
-          any(gap.startswith("TRENT: price break on 2026-01-01") for gap in env["gaps"])
-          and any(gap.startswith("TRENT: a position open into the 2026-01-01") for gap in env["gaps"]),
+          any(gap.startswith("TMPV: price break on 2025-10-14") for gap in env["gaps"])
+          and any(gap.startswith("TMPV: a position open into the 2025-10-14") for gap in env["gaps"]),
           env["gaps"])
 
 
 def test_rotation_benchmark_counts_no_move_into_a_break():
-    spec_text = ("name: rot\ninputs:\n  series: {bm: TRENT}\n"
+    spec_text = ("name: rot\ninputs:\n  series: {bm: TMPV}\n"
                  "  ranks: {mom: {score: [{column: roc6, weight: 1}]}}\n"
                  "rotation: {rank: mom, every: 100, top_k: 1, benchmark: bm}\n")
     with market(), tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "rot.yml")
         with open(path, "w", encoding="utf-8") as stream:
             stream.write(spec_text)
-        env = backtest.run(path, ["TRENT"], out=os.path.join(folder, "report"))
+        env = backtest.run(path, ["TMPV"], out=os.path.join(folder, "report"))
     bench = env["data"]["summary"].get("benchmark")
-    # From the first ranked session, 16 Dec: (4272.686523 / 4102.637695) * (2519.943115 / 2860.706055) - 1.
-    check("the benchmark does not fall with the restated price",
-          bench is not None and bench["total_return_pct"] == -8.3, (bench, env["gaps"]))
+    # From the first ranked session, 29 Sep: (655.313965 / 666.967285) * (398.841492 / 392.196625) - 1.
+    check("the benchmark does not fall with the demerger",
+          bench is not None and bench["total_return_pct"] == -0.1, (bench, env["gaps"]))
 
 
 def test_rotation_neither_holds_nor_buys_across_a_break():
@@ -293,21 +517,21 @@ def test_rotation_neither_holds_nor_buys_across_a_break():
         spec = {"name": "rot", "inputs": {"ranks": {"mom": {"score": [{"column": "roc6", "weight": 1}]}}},
                 "rotation": {"rank": "mom", "every": 100, "top_k": 1}}
         with market():
-            frame, _ = prices.history_df("TRENT")
-        frames = {"TRENT": frame[frame.index >= since]}
+            frame, _ = prices.history_df("TMPV")
+        frames = {"TMPV": frame[frame.index >= since]}
         extras, _ = spec_inputs.build(frames, spec, strategy.expressions(spec), 1)
         return rotation.simulate(frames, spec, extras, 500000, 0.00125)
 
-    held, gaps = book("2025-12-08")
+    held, gaps = book("2025-09-19")
     check("a holding is sold at the close before the break",
-          [t["exit_date"] for t in held["trades"]] == ["2025-12-31"] and held["open_positions"] == 0,
+          [t["exit_date"] for t in held["trades"]] == ["2025-10-13"] and held["open_positions"] == 0,
           held["trades"])
     curve = held["equity"]
-    check("the book does not fall with the restated price", curve["2026-01-01"] / curve["2025-12-31"] > 0.998,
-          (curve["2025-12-31"], curve["2026-01-01"]))
-    check("the sale is named", any("2026-01-01 price break; sold" in gap for gap in gaps), gaps)
-    # Ranked for the first time on 31 Dec, so the fill falls on the break.
-    unbought, gaps = book("2025-12-22")
+    check("the book does not fall with the demerger", curve["2025-10-14"] / curve["2025-10-13"] > 0.998,
+          (curve["2025-10-13"], curve["2025-10-14"]))
+    check("the sale is named", any("2025-10-14 price break; sold" in gap for gap in gaps), gaps)
+    # Ranked for the first time on 13 Oct, so the fill falls on the break.
+    unbought, gaps = book("2025-10-03")
     check("nothing is bought on the break session",
           unbought["open_positions"] == 0 and not unbought["trades"], unbought)
     check("the skipped buy is named", any("not bought" in gap for gap in gaps), gaps)
@@ -315,58 +539,59 @@ def test_rotation_neither_holds_nor_buys_across_a_break():
 
 def test_indicators_restart_after_a_break():
     with market():
-        env = technicals.report("TRENT", features=["sma10"])
-        frame, _ = prices.history_df("TRENT", fresh=True)
+        env = technicals.report("TMPV", features=["sma10"])
+        frame, _ = prices.history_df("TMPV", fresh=True)
     rows = {row["date"]: row for row in env["data"]["rows"]}
     check("a 10-session average needs 10 sessions after the break",
-          rows["2026-01-13"]["sma10"] is None and rows["2026-01-14"]["sma10"] is not None,
-          (rows["2026-01-13"]["sma10"], rows["2026-01-14"]["sma10"]))
-    check("the bands restart too", rows["2026-01-20"]["bb_mid"] is None and rows["2026-01-30"]["bb_mid"] is not None,
-          (rows["2026-01-20"]["bb_mid"], rows["2026-01-30"]["bb_mid"]))
+          rows["2025-10-27"]["sma10"] is None and rows["2025-10-28"]["sma10"] is not None,
+          (rows["2025-10-27"]["sma10"], rows["2025-10-28"]["sma10"]))
+    check("the bands restart too", rows["2025-11-11"]["bb_mid"] is None and rows["2025-11-12"]["bb_mid"] is not None,
+          (rows["2025-11-11"]["bb_mid"], rows["2025-11-12"]["bb_mid"]))
     check("a swing low needs 10 sessions after the break",
-          math.isnan(strategy.resolve_stop(frame[:"2026-01-06"], "recent_swing_low")),
-          strategy.resolve_stop(frame[:"2026-01-06"], "recent_swing_low"))
+          math.isnan(strategy.resolve_stop(frame[:"2025-10-20"], "recent_swing_low")),
+          strategy.resolve_stop(frame[:"2025-10-20"], "recent_swing_low"))
 
 
 def test_an_event_never_borrows_an_older_events_values():
-    with market(bars={"TRENT": TRENT_NOVEMBER + YAHOO["TRENT"]}):
-        frame, _ = prices.history_df("TRENT")
-    # Filed after the close, so the reaction sessions are 22 Dec, 1 Jan (the break) and 6 Jan.
-    stamps = ["2025-12-19T16:00:00", "2025-12-31T16:00:00", "2026-01-05T16:00:00"]
+    with market(bars={"TMPV": TMPV_EARLIER + YAHOO["TMPV"]}):
+        frame, _ = prices.history_df("TMPV")
+    # Filed after the close, so the reaction sessions are 3 Oct, 14 Oct (the break) and 20 Oct.
+    stamps = ["2025-10-01T16:00:00", "2025-10-13T16:00:00", "2025-10-17T16:00:00"]
     events = spec_inputs.event_columns(frame, stamps, "res")
-    older = events.loc["2025-12-22"]
+    older = events.loc["2025-10-03"]
     check("the older event has both values", not older.isna().any(), older)
-    on_break = events.loc["2026-01-01":"2026-01-05", "res_ret"]
+    on_break = events.loc["2025-10-14":"2025-10-17", "res_ret"]
     check("a reaction on the break session has no return", on_break.isna().all(), on_break)
-    after = events.loc["2026-01-06"]
-    # 2698.4 / 2953.2 - 1; three sessions after the break, short of a 20-session average.
+    after = events.loc["2025-10-20"]
+    # 399.75 / 396.6 - 1; five sessions after the break, short of a 20-session average.
     check("one soon after the break has its own return and no volume ratio",
-          approx(after["res_ret"], -8.628, 0.001) and pd.isna(after["res_volx"]), after)
+          approx(after["res_ret"], 0.794, 0.001) and pd.isna(after["res_volx"]), after)
 
 
 def test_close_series_and_trade_check_start_at_the_break():
-    with market(until="2026-01-08"), tempfile.TemporaryDirectory() as folder:
-        closes = prices.close_history("TRENT")
+    with market(until="2025-10-20"), tempfile.TemporaryDirectory() as folder:
+        closes = prices.close_history("TMPV")
         trade = os.path.join(folder, "trade.yml")
         with open(trade, "w", encoding="utf-8") as stream:
-            stream.write("symbol: TRENT\ndirection: long\nthesis_invalidation: ['close below 10 dma']\n")
+            stream.write("symbol: TMPV\ndirection: long\nthesis_invalidation: ['close below 10 dma']\n")
         verdict = trade_check.check(trade)["data"]
-    check("closes start at the break", closes["dates"][0] == "2026-01-01", closes["dates"][:3])
+    check("closes start at the break", closes["dates"][0] == "2025-10-14", closes["dates"][:3])
     check("an average over pre-break prices does not fire an exit",
           verdict["verdict"] == "HOLD" and any("not enough bars" in item for item in verdict["manual_review"]),
           verdict)
 
 
 def test_basket_ignores_a_members_break():
-    bars = {**NEW_YEAR, "TRENT": YAHOO["TRENT"]}
-    with market(until="2026-01-02", bars=bars):
+    bars = {**AROUND_DEMERGER, "TMPV": YAHOO["TMPV"]}
+    with market(until="2025-10-15", bars=bars):
         def since(symbol, period):
             frame, gaps = prices.history_df(symbol, period)
-            return frame[frame.index >= "2025-12-29"], gaps
-        index, _ = basket.build(["TRENT", "IRFC", "CDSL", "SIEMENS"], loader=since)
-    change = index["Close"]["2026-01-01"] / index["Close"]["2025-12-31"]
-    # Mean of the other three members' changes: 125.79/124.62, 1446.2/1443.6, 3091.3/3063.3.
-    check("the index moves with the other members only", approx(change, 1.006777, 1e-5), change)
+            return frame[frame.index >= "2025-10-09"], gaps
+        index, _ = basket.build(["TMPV", "IRFC", "CDSL", "SIEMENS"], loader=since)
+    change = index["Close"]["2025-10-14"] / index["Close"]["2025-10-13"]
+    # Mean of the other three members' adjusted changes: 120.352692/121.299896,
+    # 1591.978271/1604.761719, 3092.105469/3062.451172.
+    check("the index moves with the other members only", approx(change, 0.997969, 1e-5), change)
 
 
 if __name__ == "__main__":

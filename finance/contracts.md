@@ -176,7 +176,7 @@ Consumers: `get_quote` / `get_history` / `run_technical_screen`, plus `compute/{
 and `sources/market.py`. Two truths kept separate: the **TradingView scanner** (public India scan, **no auth**)
 is live/screening truth; **yfinance** is EOD-history truth. Envelope forms:
 - `quote(symbol)` → `data:{symbol, date, name, close, change, change_abs, volume, market_cap_basic, exchange}`.
-- `history(symbol, period="1y", adjusted=False)` → `data:{symbol, period, adjusted, bars, as_of, bars_dropped_invalid, candles:[{date,open,high,low,close,volume}], breaks:[{date, gap_pct, action:{ex_date, subject}|null}]}`. Index tickers (`^NSEI`, `^CNXIT`) pass through, equities get `.NS`; prices are split-adjusted either way. `adjusted=True` also adjusts for dividends, with one factor for every session between two dividends so that equal prices stay equal; warmup callers pass it, and reconcile keeps the raw close.
+- `history(symbol, period="1y", adjusted=False)` → `data:{symbol, period, adjusted, bars, as_of, bars_dropped_invalid, candles:[{date,open,high,low,close,volume}], breaks:[{date, gap_pct, action:{ex_date, subject}|null}], restated:[{date, gap_pct, action:{ex_date, subject}, factor, since}]}`. Index tickers (`^NSEI`, `^CNXIT`) pass through, equities get `.NS`; prices are split-adjusted either way. `adjusted=True` also adjusts for dividends, with one factor for every session between two dividends so that equal prices stay equal, and restates the bonuses and splits Yahoo left out of earlier bars (**Price breaks**); warmup callers pass it, and reconcile keeps the raw close.
 - `history_df(symbol, period="1y", adjusted=True)` → `(pandas OHLCV frame, gaps)` — fed straight to `ta.add_indicators`. A series with breaks carries a boolean `Break` column.
 - `close_history(symbol, period="2y")` → `{closes, dates, gaps, source, fetched_at}`, adjusted closes from the newest price break on.
 - `screen(filters, columns=None, limit=50)` → `data:{filters, count, candidates:[…], rows:[…]}`.
@@ -193,10 +193,17 @@ symbol, period and adjustment.
 **Price breaks** (`finance/breaks.py`): each `breaks` entry is a session not comparable with the close before
 it, on which `gap_pct` is the opening gap and `action` the NSE corporate action that explains it, or null. It is
 one of: an opening gap over 25%; over 5% on a demerger or scheme ex-date; over 4% and within 4% of a bonus or
-split's ratio, on its ex-date or the first session of the ex-date's year (Yahoo applies some from 1 January).
-Each is also a gap. No price is restated. Only NSE stocks are checked, the corporate-action list is read only
-when some gap exceeds 4%, and without it the gap says the smaller events are not checked. The cache holds the
-source's bars, so breaks are marked on every read. `test_breaks.py`.
+split's ratio, on its ex-date or the first session of the ex-date's year (Yahoo applies some from 1 January, for
+one ex-date or several of the year's at once). Each is also a gap. Only NSE stocks are checked, the
+corporate-action list is read only when some gap exceeds 4%, and without it the gap says the smaller events are
+not checked and nothing is restated.
+
+With `adjusted=True`, a session explained by a ratio that moves the price 15% or more, on ex-dates with no
+demerger or scheme, is restated: every earlier bar's prices are multiplied by `factor` and its volume divided by
+it, compounding across events, no further back than `since`, the nearest earlier jump nothing explains, or null.
+Such a session is listed in `restated` instead of `breaks` and named in a gap. The unadjusted series is the
+source's and lists it in `breaks`. The cache holds the source's bars, so both are worked out on every read.
+`test_breaks.py`.
 
 **No indicators computed here** — callers pass `candles` to `ta.add_indicators`, so a screen and its backtest
 share one indicator-of-record; no TV indicator ingestion or library. `test_prices.py` (offline parser + reconcile fixtures).
