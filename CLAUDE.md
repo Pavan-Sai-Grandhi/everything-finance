@@ -58,8 +58,9 @@ finance/
   on it, so they cannot disagree about what a strategy means.
 - **`caps.py`** is the one definition of the SEBI cap tiers: a market-cap rank, never a ₹ band.
 - **`breaks.py`** is the one definition of a price break, a session not comparable with the close
-  before it. Indicators, signals, both backtests, basket indices, close series and the trade
-  check's averages cut there; stored stop, target and alert levels do not.
+  before it. Where an NSE bonus or split ratio accounts for the jump it restates the adjusted
+  series instead. Indicators, signals, both backtests, basket indices, close series and the trade
+  check's averages cut at the breaks left; stored stop, target and alert levels do not.
 - **`paths.py`** is the single artifact-path authority; never hardcode an artifact path.
 - **`mcp/`** servers are declaration and delegation only: a tool body is one call into the
   library, and the library returns the envelope. A tool that takes bulk input takes a file path.

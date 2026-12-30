@@ -6,7 +6,8 @@ gap beyond tolerance — the live≡backtest guard rail.
 
 This module fetches OHLCV and price fields ONLY. Every indicator value is `ta.py`'s job, so
 a screen and its backtest cannot disagree about what an indicator means. Its one judgement is
-`breaks.py`'s: which sessions of a stock are not comparable with the one before.
+`breaks.py`'s: which sessions of a stock are not comparable with the one before, and which of
+those a bonus or split ratio restates.
 
 Returns the shared data-spine envelope (finance/contracts.md).
 
@@ -275,31 +276,41 @@ def yf_ticker(sym):
     return f"{sym}.NS"
 
 
-def _flag_breaks(env, sym):
-    """Name each session of a stock's series that is not comparable with the one before.
+def _apply_breaks(env, sym):
+    """Restate an adjusted series across the bonuses and splits Yahoo left out, and name each
+    session still not comparable with the one before.
 
     Applied after the cache, which holds the source's bars only, so an action NSE lists later
-    still marks them."""
+    still reaches them."""
     found, calendar_gap = [], None
     if yf_ticker(sym) == f"{sym}.NS":
         def actions():
             listed, gap = filings.price_actions()
             return listed.get(sym, []), gap
         found, calendar_gap = breaks.find(env["data"]["candles"], actions)
-    env["data"]["breaks"] = found
+    # The unadjusted series is what stored rupee levels are read against, so it stays the source's.
+    restated = [row for row in found if row["factor"]] if env["data"]["adjusted"] else []
+    kept = [row for row in found if row not in restated]
+    if restated:
+        env["data"]["candles"] = breaks.restate(env["data"]["candles"], restated)
+    env["data"]["restated"] = restated
+    env["data"]["breaks"] = [{key: row[key] for key in ("date", "gap_pct", "action")} for row in kept]
     if calendar_gap:
         env["gaps"].append(f"NSE corporate actions unavailable ({calendar_gap}): demergers, bonuses and "
-                           f"splits that move the price {breaks.MAX_GAP:.0%} or less are not checked")
-    env["gaps"].extend(breaks.describe(found_one, calendar_gap) for found_one in found)
+                           f"splits that move the price {breaks.MAX_GAP:.0%} or less are not checked, "
+                           "and no bonus or split is restated")
+    env["gaps"].extend(breaks.describe_restated(row) for row in restated)
+    env["gaps"].extend(breaks.describe(row, calendar_gap) for row in kept)
     return env
 
 
 def history(symbol, period="1y", fresh=False, adjusted=False):
     """EOD OHLCV history via yfinance — the backtest/reconcile truth.
 
-    `adjusted` toggles dividend adjustment (Yahoo's prices are split-adjusted either way):
-    reconcile wants the raw close (default) to match the live TV bar; warmup callers want
-    `adjusted=True` to share the backtest's adjusted series."""
+    `adjusted` toggles dividend adjustment and the restatement of bonuses and splits Yahoo left
+    out of earlier bars (`breaks.py`). Reconcile and stored rupee levels want the unadjusted
+    series (default), as Yahoo gives it; warmup callers want `adjusted=True` to share the
+    backtest's series."""
     sym = _norm(symbol)
     yf_t = yf_ticker(sym)
     cache_file = _cache_path("history", sym, period, adjusted)
@@ -311,7 +322,7 @@ def history(symbol, period="1y", fresh=False, adjusted=False):
             try:
                 candles, invalid, _ = _validate_candles(data.get("candles"))
                 if candles and not invalid and candles == data["candles"] and data.get("bars") == len(candles) and data.get("as_of") == candles[-1]["date"]:
-                    return _flag_breaks(cached, sym)
+                    return _apply_breaks(cached, sym)
             except (ValueError, TypeError):
                 pass
 
@@ -342,7 +353,7 @@ def history(symbol, period="1y", fresh=False, adjusted=False):
     env = _envelope(bool(candles), "yfinance", data, gaps)
     if candles:
         _write_cache(cache_file, env)
-    return _flag_breaks(env, sym)
+    return _apply_breaks(env, sym)
 
 
 def history_df(symbol, period="1y", adjusted=True, fresh=False):
