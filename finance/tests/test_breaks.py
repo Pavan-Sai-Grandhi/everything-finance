@@ -124,6 +124,22 @@ NEW_YEAR = {
 }
 
 
+# The sessions before TRENT's readings above: enough for a 20-session volume average before the break.
+TRENT_NOVEMBER = [
+    ('2025-11-21', 4397.0, 4397.0, 4355.0, 4359.1, 4352.667969, 411274),
+    ('2025-11-24', 4370.0, 4370.0, 4299.0, 4310.9, 4304.539062, 1144110),
+    ('2025-11-25', 4310.9, 4319.5, 4235.8, 4243.9, 4237.638184, 1019740),
+    ('2025-11-26', 4246.5, 4352.6, 4246.5, 4292.4, 4286.066406, 804098),
+    ('2025-11-27', 4305.5, 4320.1, 4244.0, 4266.1, 4259.805176, 669342),
+    ('2025-11-28', 4276.1, 4283.2, 4236.8, 4250.4, 4244.128418, 549814),
+    ('2025-12-01', 4270.0, 4285.0, 4199.9, 4215.9, 4209.679199, 542859),
+    ('2025-12-02', 4218.1, 4239.6, 4203.0, 4226.5, 4220.263672, 491997),
+    ('2025-12-03', 4226.0, 4226.3, 4158.0, 4188.2, 4182.020508, 709367),
+    ('2025-12-04', 4188.1, 4234.8, 4161.1, 4215.8, 4209.579102, 427254),
+    ('2025-12-05', 4215.0, 4225.0, 4165.0, 4183.1, 4176.927734, 679735),
+]
+
+
 def _nse(symbol, ex_date, subject):
     return {"symbol": symbol, "exDate": ex_date, "subject": subject, "series": "EQ"}
 
@@ -295,9 +311,22 @@ def test_indicators_restart_after_a_break():
     check("a swing low needs 10 sessions after the break",
           math.isnan(strategy.resolve_stop(frame[:"2026-01-06"], "recent_swing_low")),
           strategy.resolve_stop(frame[:"2026-01-06"], "recent_swing_low"))
-    reaction = spec_inputs.event_columns(frame, ["2025-12-31T16:00:00"], "res")
-    check("a results reaction on the break session has no return", pd.isna(reaction["res_ret"]["2026-01-01"]),
-          reaction["res_ret"]["2026-01-01"])
+
+
+def test_an_event_never_borrows_an_older_events_values():
+    with market(bars={"TRENT": TRENT_NOVEMBER + YAHOO["TRENT"]}):
+        frame, _ = prices.history_df("TRENT")
+    # Filed after the close, so the reaction sessions are 22 Dec, 1 Jan (the break) and 6 Jan.
+    stamps = ["2025-12-19T16:00:00", "2025-12-31T16:00:00", "2026-01-05T16:00:00"]
+    events = spec_inputs.event_columns(frame, stamps, "res")
+    older = events.loc["2025-12-22"]
+    check("the older event has both values", not older.isna().any(), older)
+    on_break = events.loc["2026-01-01":"2026-01-05", "res_ret"]
+    check("a reaction on the break session has no return", on_break.isna().all(), on_break)
+    after = events.loc["2026-01-06"]
+    # 2698.4 / 2953.2 - 1; three sessions after the break, short of a 20-session average.
+    check("one soon after the break has its own return and no volume ratio",
+          approx(after["res_ret"], -8.628, 0.001) and pd.isna(after["res_volx"]), after)
 
 
 def test_close_series_and_trade_check_start_at_the_break():
