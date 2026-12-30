@@ -179,6 +179,21 @@ def test_late_and_early_restatements_compare_each_bar_in_its_own_terms():
           and second["metrics"]["entry"] == 420.0, second)
 
 
+def test_levels_rewritten_after_the_bonus_meet_older_bars_in_their_terms():
+    # Yahoo restated TRENT from 1 January only: the bars of 2025 stay near 4000 while a stop and
+    # target rewritten after the bonus are in new terms, 2400 (3600 before) and 3000 (4500).
+    for set_on in ("2026-06-05", TODAY):
+        trade = _trade("TRENT", "2025-12-09", "2025-12-09", fill=4085, stop=2400, target=3000,
+                       extra=f", set_on: {set_on}")
+        with market():
+            data = trade_check.check(trade)["data"]
+        check(f"an old bar above the new target is not a hit (set {set_on})", data["verdict"] == "HOLD",
+              data["reasons"])
+        check(f"only the fill and quantity are restated (set {set_on})",
+              [(r["field"], r["now"]) for r in data["restated"]] == [("fill_avg", 2723.33), ("qty", 15)],
+              data["restated"])
+
+
 def test_levels_written_between_an_early_step_and_the_ex_date_are_held():
     trade = _trade("SBCL", "2026-12-18", "2026-12-18", fill=1200, stop=1100, target=1500)
     with market():

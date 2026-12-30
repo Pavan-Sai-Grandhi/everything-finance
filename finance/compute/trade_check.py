@@ -158,8 +158,9 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
     `entry` overrides the recorded `fill_avg`; planned entries are never used.
     `qty` overrides actual `sizing.qty` on an open artifact. `sessions_held` can
     supply a verified elapsed count when the price history cannot cover the fill.
-    What the artifact records is read across NSE bonuses and splits dated after it: stop,
-    target and conditions from `plan.set_on` or `created`, the fill from `entry_date`.
+    What the artifact records is read in each bar's share terms across NSE bonuses and splits:
+    stop, target and conditions as written on `plan.set_on` or `created`, the fill on
+    `entry_date`.
     The overrides are current figures and are taken as given. A level that cannot be read
     gives REVIEW, not an exit. Neither EXIT_* nor an unrealized metric is evidence of an
     executed exit.

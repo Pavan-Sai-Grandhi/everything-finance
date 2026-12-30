@@ -805,9 +805,10 @@ surfaces without a `daily-brief`; nothing evaluates `{check}` alerts or places a
 
 `finance/compute/levels.py`, read by `check_trade` and `evaluate`. From the ex-date of a bonus or split dated
 after a level was written, the level is multiplied by the share of the old price the action leaves. Yahoo
-usually restates its whole history, so every bar is in the new terms; where its series still steps (a break on
-the ex-date, on 1 January of that year, or up to 30 days before), the bars before the step keep the level as
-written. A level is held when the step cannot be placed: the ex-date has arrived and the series has no session
+usually restates its whole history, so every bar is in the new terms. Where its series still steps (a break on
+the ex-date, on 1 January of that year, or up to 30 days before), the bars before the step are in the old
+terms: a level written before the ex-date meets them as written, one written after it is divided by that share
+for them. A level is held when the step cannot be placed: the ex-date has arrived and the series has no session
 from it; the series steps before an ex-date still ahead; the level was written between an early step and the
 ex-date; a jump beside the action that its ratio does not explain; or a price file without `open`. Without
 NSE's list nothing is restated and a crossing is not confirmed. Demergers are not restated, and a bonus Yahoo
@@ -817,7 +818,8 @@ applies early that moves the price 25% or less goes unseen. `test_levels.py`.
 **Producer/consumer:** `daily-brief` (auto-adds *vetted* opportunities, recommends pruning; never
 auto-removes). **Location:** `artifacts/state/watchlist.json`. Shape:
 `{"watchlist": [{ticker, added, source, note}], "positions": [{ticker, entry, sl, target, qty,
-entry_date}]}`. The `positions` array is also the last rung of the holdings precedence in
+entry_date, set_on?}]}`. `set_on` is the day a row's figures were last rewritten; without it they date from
+`entry_date`. The `positions` array is also the last rung of the holdings precedence in
 `resolve_holdings` (pass the file as `portfolio`).
 
 ## Artifact: budget merchant map

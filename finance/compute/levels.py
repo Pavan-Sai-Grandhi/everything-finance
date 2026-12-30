@@ -4,7 +4,7 @@ A stop, target, alert level or fill price is written in the share terms of its d
 ex-date of an NSE bonus or split the price is lower by that ratio with nothing traded, and Yahoo
 restates its history for it: usually all of it, sometimes only from a later date, now and then
 from before the ex-date. So each bar is in the old terms or the new, and the level has to match
-the bar it meets.
+the bar it meets, whichever side of the ex-date the level was written.
 
 The one definition, read by the trade check and the alerts. A stored value is never rewritten.
 Demergers are not restated, because NSE states no ratio for them.
@@ -34,8 +34,9 @@ class Reading:
     """How one level is to be read. `held` says why it cannot be compared at all, `unverified`
     that NSE's list could not be read, so a crossing is not yet evidence."""
 
-    # (ex_date, subject, factor, step, stepped): bars before `step` still carry `stepped` of the
-    # factor in their own prices; "" means every bar is already in the new terms.
+    # (ex_date, subject, factor, step, stepped): `factor` takes the level to the newest terms, 1
+    # when it was written in them. Bars before `step` are still in the old ones, `stepped` of the
+    # factor away; "" means every bar is in the newest.
     changes: tuple = ()
     held: str | None = None
     unverified: str | None = None
@@ -54,8 +55,9 @@ class Reading:
 
     @property
     def actions(self):
+        """The actions that change the level as written."""
         return [{"ex_date": ex, "subject": subject, "factor": round(factor, 6)}
-                for ex, subject, factor, _, _ in self.changes]
+                for ex, subject, factor, _, _ in self.changes if factor != 1]
 
     @property
     def note(self):
@@ -69,15 +71,18 @@ def read(symbol, set_on, today, dates=None, found=()):
     series' price breaks, or None when the series cannot show them. Without `dates` only the
     newest share terms are read, for showing a level rather than comparing it.
     """
-    if set_on and set_on >= today:
-        return Reading()
+    # No action can have followed a level written today, but older bars may still be in old terms.
+    current = bool(set_on) and set_on >= today
     symbol = norm_symbol(symbol)
-    if prices.yf_ticker(symbol) != f"{symbol}.NS":
+    if (current and not dates) or prices.yf_ticker(symbol) != f"{symbol}.NS":
         return Reading()
     listed, gap = filings.price_actions()
     if gap:
+        if current:
+            return Reading()
         return Reading(unverified=f"NSE's list of bonuses and splits could not be read ({gap})")
-    start = set_on or (dates[0] if dates else today)
+    # Actions since the level was written, and any that older bars of the series may predate.
+    start = min(filter(None, (set_on, dates[0] if dates else None)), default=today)
     by_day = {}
     for action in listed.get(symbol, []):
         if action["factor"] is not None and action["ex_date"] > start:
@@ -88,16 +93,16 @@ def read(symbol, set_on, today, dates=None, found=()):
         subject = "; ".join(dict.fromkeys(a["subject"] for a in group))
         name = f"{subject} (ex {ex})"
         if set_on is None:
-            if ex <= today:
-                return Reading(held=f"the date this level was written is unknown, and {name} came after "
-                                    "the price history starts")
-            continue
+            return Reading(held=f"the date this level was written is unknown, and {name} falls after the "
+                                "price history starts")
         if not dates:
             if ex <= today:
                 changes.append((ex, subject, factor, "", factor))
             continue
         ex_session = next((d for d in dates if d >= ex), None)
         if found is None:
+            if ex <= set_on:  # written in the new terms, and nothing shows the bars are not
+                continue
             if dates[0] < ex:
                 return Reading(held=f"the price file has no open column, so it cannot show which bars "
                                     f"already carry {name}")
@@ -136,5 +141,7 @@ def read(symbol, set_on, today, dates=None, found=()):
         if step and step <= set_on < ex and step != next(d for d in dates if d[:4] == ex[:4]):
             return Reading(held=f"the level was written after Yahoo's prices moved for {name} on {step} "
                                 "and before the ex-date, so its share terms are unknown")
-        changes.append((ex, subject, factor, step, stepped))
+        written = factor if set_on < ex else 1.0
+        if written != 1 or step:
+            changes.append((ex, subject, written, step, stepped))
     return Reading(changes=tuple(changes))

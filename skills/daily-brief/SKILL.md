@@ -71,8 +71,10 @@ These become the fields of the `report.json` projection.
    row as a YAML trade file, `<TICKER>.yml` in the artifacts `tmp/daily-brief/` directory
    (`symbol` from `ticker`, `status: open`, `created` and `entry_date` from `entry_date`,
    `fill_avg` from `entry`, `plan.stop` from `sl`, `plan.target` from `target`, `sizing.qty` from
-   `qty`), and check that. Lead with what needs attention; no new trade advice. A live position
-   with no rationale artifact gets a note that `/trade-tracker` can pair it.
+   `qty`), and check that. A row with `set_on` was rewritten that day: set `plan.set_on` from it
+   and pass its `entry` and `qty` as arguments, so nothing is restated twice. Lead with what needs
+   attention; no new trade advice. A live position with no rationale artifact gets a note that
+   `/trade-tracker` can pair it.
 8. **One thing**: the single most decision-relevant item today, in one sentence.
 
 Tone: factual and compressed; every line carries a number or names an action. "Markets remained
