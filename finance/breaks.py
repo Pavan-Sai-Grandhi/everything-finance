@@ -4,8 +4,9 @@ Yahoo does not adjust for demergers, and applies some bonuses and splits late, f
 of the ex-date's year. Either leaves a jump that no one traded. Nothing here restates a price:
 a break is named, and no indicator, trade or return is carried across it.
 
-The one definition; `prices.py` marks the sessions, and `ta.py`, the backtests and every other
-reader of a price series cut at them. Dependency-free, like `caps.py`.
+The one definition. `prices.py` marks the sessions; indicators and signals, both backtests,
+basket indices, close series and the trade check's averages cut at them. Stored stop, target
+and alert levels are compared as they were set. Dependency-free, like `caps.py`.
 """
 import math
 from datetime import date, timedelta
