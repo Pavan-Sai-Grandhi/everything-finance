@@ -408,9 +408,10 @@ def peer_bars(rows, *, median_pct, median_label):
 def stacked_bar(items, *, height=64, min_label_pct=7.0):
     """One horizontal 100%-wide bar split into coloured segments, with a labelled legend below.
 
-    `items` = [{label, pct, color}] in display order. A segment wide enough (>= min_label_pct)
-    carries its label inline in white; every segment is named in the legend. Reference: the Desk
-    allocation split — a single clean row where a treemap would over-fragment a few segments."""
+    `items` = [{label, pct, color}] in display order. A segment of at least min_label_pct shows
+    its label inline in white only where the whole label fits; every segment is named in the
+    legend. Reference: the Desk allocation split — a single clean row where a treemap would
+    over-fragment a few segments."""
     import math
     import re
     if not isinstance(items, list) or not items:
@@ -435,15 +436,19 @@ def stacked_bar(items, *, height=64, min_label_pct=7.0):
     segs = []
     for it in items:
         w = it["pct"]
-        inside = (f'<span style="{_MONO}font-size:24px;color:#fff;white-space:nowrap;">'
+        # A label too long to sit beside the full-height spacer wraps below the bar, where the
+        # segment clips all of it. The browser decides, so it holds for whatever font loads.
+        inside = ('<i style="width:20px;height:100%;"></i>'
+                  f'<span style="{_MONO}font-size:24px;color:#fff;white-space:nowrap;height:100%;'
+                  'display:flex;align-items:center;padding-right:20px;">'
                   f'{_e(it["label"])} {it["pct"]:.1f}%</span>') if it["pct"] >= min_label_pct else ""
-        segs.append(f'<div style="box-sizing:border-box;flex-shrink:0;width:{w:.3f}%;background:{it["color"]};display:flex;align-items:center;'
-                    f'padding-left:{20 if inside else 0}px;overflow:hidden;">{inside}</div>')
+        segs.append(f'<div style="box-sizing:border-box;flex-shrink:0;width:{w:.3f}%;background:{it["color"]};display:flex;'
+                    f'flex-wrap:wrap;align-content:flex-start;overflow:hidden;">{inside}</div>')
     legend = "".join(
         '<span style="display:inline-flex;align-items:center;gap:10px;' + _MONO +
         f'font-size:24px;color:{INK2};"><span style="width:20px;height:20px;background:{it["color"]};'
         f'display:inline-block;"></span>{_e(it["label"])} · {it["pct"]:.1f}%</span>' for it in items)
-    return (f'<div style="display:flex;height:{height}px;border:1px solid var(--rule);overflow:hidden;">'
+    return (f'<div data-stacked-bar style="display:flex;height:{height}px;border:1px solid var(--rule);overflow:hidden;">'
             f'{"".join(segs)}</div>'
             f'<div style="display:flex;flex-wrap:wrap;gap:32px;margin-top:20px;">{legend}</div>')
 
