@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Offline tests for stored levels read across bonuses and splits.
 
-Intent: the task that asked for this — a stored stop, target or price alert is in the prices of
-the day it was set, so after a bonus or split it must be restated or held, never reported as hit
-or fired when nothing happened.
+Intent, as requested: a stored stop, target or price alert is in the prices of the day it was
+set, so after a bonus or split it must be restated or held, never reported as hit or fired when
+nothing happened.
 """
 import contextlib
 import os
