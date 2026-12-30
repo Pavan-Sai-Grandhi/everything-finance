@@ -60,12 +60,20 @@ BARS = {
         ('2026-06-04', 2830.0, 2849.0, 2751.0, 2837.6, 2833.413086, 1567328),
         ('2026-06-05', 2830.0, 2837.5, 2753.0, 2774.2, 2770.106689, 1346639),
     ],
+    # Bonus 1:1 and a split from Rs 2 to Re 1, applied from 1 Jan 2024 as one jump.
+    "CGCL": test_breaks.YAHOO["CGCL"] + [
+        ('2024-06-14', 214.55, 226.9, 213.01, 224.2, 223.63916, 679031),
+        ('2024-06-18', 229.0, 234.0, 220.35, 222.58, 222.023224, 764646),
+    ],
 }
 # Rows of NSE's corporate-action answer.
 ACTIONS = [
     test_breaks._nse("TECHM", "30-Nov-2026", "Bonus 1:1"),
     test_breaks._nse("SBCL", "24-Dec-2026", "Bonus 2:1"),
     test_breaks._nse("TRENT", "04-Jun-2026", "Bonus 1:2"),
+    # CGCL's two rows, both ex 5 Mar 2024, as a company filing them on separate dates would list them.
+    test_breaks._nse("CGCL", "05-Mar-2024", "Bonus 1:1"),
+    test_breaks._nse("CGCL", "14-Jun-2024", "Face Value Split (Sub-Division) - From Rs 2/- Per Share To Re 1/- Per Share"),
 ]
 # The day the bars were read; levels are compared as of this day.
 TODAY = "2026-12-30"
@@ -74,8 +82,7 @@ TODAY = "2026-12-30"
 @contextlib.contextmanager
 def market(until=TODAY, nse_gap=None, today=TODAY):
     """Yahoo and NSE as read above, on the day `today`."""
-    with test_breaks.market(until=until, bars=BARS, nse_gap=nse_gap), \
-         mock.patch.object(test_breaks, "NSE", ACTIONS), \
+    with test_breaks.market(until=until, bars=BARS, nse_gap=nse_gap, nse=ACTIONS), \
          mock.patch.object(levels, "india_today", return_value=today), \
          mock.patch.object(alerts, "_india_today", return_value=today):
         yield
@@ -194,6 +201,21 @@ def test_levels_rewritten_after_the_bonus_meet_older_bars_in_their_terms():
         check(f"only the fill and quantity are restated (set {set_on})",
               [(r["field"], r["now"]) for r in data["restated"]] == [("fill_avg", 2723.33), ("qty", 15)],
               data["restated"])
+
+
+def test_one_january_jump_for_two_ex_dates_is_a_step_for_both():
+    before = _trade("CGCL", "2023-12-27", "2023-12-28", fill=772, stop=700, target=1300)
+    # Rewritten between the two ex-dates: the bonus is in these levels, the split is not.
+    between = _trade("CGCL", "2023-12-27", "2023-12-28", fill=772, stop=350, target=650,
+                     extra=", set_on: 2024-04-01")
+    with market():
+        readings = [("before both", trade_check.check(before)["data"]),
+                    ("between them", trade_check.check(between)["data"])]
+    for name, data in readings:
+        metrics = data["metrics"]
+        check(f"neither the bonus nor the split is a hit (written {name})", data["verdict"] == "HOLD"
+              and (metrics["stop"], metrics["target"], metrics["entry"], metrics["qty"]) == (175.0, 325.0, 193.0, 40),
+              (data["verdict"], data["reasons"], metrics))
 
 
 def test_levels_written_between_an_early_step_and_the_ex_date_are_held():

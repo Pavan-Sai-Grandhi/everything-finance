@@ -64,6 +64,23 @@ class Reading:
         return "; ".join(f"{subject}, ex {ex}" for ex, subject, _, _, _ in self.changes)
 
 
+def _shared_jumps(found, dates, actions):
+    """-> {ex_date: (step, stepped)} where one jump on a year's first session carries several
+    ex-dates, of which the break names only the last."""
+    out = {}
+    for brk in found:
+        day = brk["date"]
+        if not brk["action"] or day != next((d for d in dates if d[:4] == day[:4]), None):
+            continue
+        matched = breaks.late(brk["gap_pct"] / 100, actions, day)
+        shares = {}
+        for action in matched[1] if matched else ():
+            shares[action["ex_date"]] = shares.get(action["ex_date"], 1.0) * action["factor"]
+        if len(shares) > 1:
+            out.update({ex: (day, stepped) for ex, stepped in shares.items()})
+    return out
+
+
 def read(symbol, set_on, today, dates=None, found=()):
     """The reading of a level written on `set_on` (ISO, None if unknown) for `symbol`.
 
@@ -87,6 +104,7 @@ def read(symbol, set_on, today, dates=None, found=()):
     for action in listed.get(symbol, []):
         if action["factor"] is not None and action["ex_date"] > start:
             by_day.setdefault(action["ex_date"], []).append(action)
+    shared = _shared_jumps(found, dates, listed.get(symbol, [])) if dates and found is not None else {}
     changes = []
     for ex, group in sorted(by_day.items()):
         factor = math.prod(a["factor"] for a in group)
@@ -112,10 +130,11 @@ def read(symbol, set_on, today, dates=None, found=()):
         # have restated only one of them.
         candidates = {factor, *(a["factor"] for a in group)}
         early = (date.fromisoformat(ex) - timedelta(days=EARLY_DAYS)).isoformat()
-        steps, stray = [], []
+        steps, stray = [shared[ex]] if ex in shared else [], []
         for brk in found:
             action = brk["action"]
-            if (brk["date"] > (ex_session or dates[-1])
+            if (any(brk["date"] == day for day, _ in shared.values())
+                    or brk["date"] > (ex_session or dates[-1])
                     or (action["ex_date"] != ex if action else brk["date"] < early)):
                 continue
             ratio = 1 + brk["gap_pct"] / 100
@@ -129,12 +148,13 @@ def read(symbol, set_on, today, dates=None, found=()):
         if len(steps) > 1:
             return Reading(held=f"the price steps more than once for {name}")
         if ex_session is None:
-            if ex <= today:
+            if ex > today:
+                if steps:
+                    return Reading(held=f"Yahoo's prices show {name} from {steps[0][0]}, before the ex-date")
+                continue
+            if not steps:
                 return Reading(held=f"{name} is effective, and the price history has no session from "
                                     "the ex-date yet")
-            if steps:
-                return Reading(held=f"Yahoo's prices show {name} from {steps[0][0]}, before the ex-date")
-            continue
         step, stepped = steps[0] if steps else ("", factor)
         # From 1 January is Yahoo's late application, made after the ex-date; any other early
         # date may already have been on screen when the level was written.
