@@ -105,6 +105,22 @@ def test_member_baskets_group():
     check("member_baskets validates", strategy.validate_spec(spec, 100000)[0] == 100000.0)
 
 
+def test_ranks_over_baskets_of_different_sizes():
+    # Intent: industry groups rank against each other whatever number of members each has.
+    groups = {"A": "rising", "B": "rising", "C": "rising",
+              "D": "falling", "E": "falling", "F": "falling", "G": "falling"}
+    frames = {s: fixtures.trend_frame("up" if g == "rising" else "down") for s, g in groups.items()}
+    spec = {**fixtures.BACKTEST_SPEC, "entry": {"signal": ["ind.strength <= 1"]},
+            "inputs": {"groups": {"ind": {"map": groups, "series": "member_baskets"}},
+                       "ranks": {"strength": {"over": "ind", "score": [{"column": "roc126"}]}}}}
+    extras, gaps = spec_inputs.build(
+        frames, spec, strategy.expressions(spec), 2,
+        series_loader=lambda ref, years: basket.build(list(ref), loader=lambda s, p: (frames[s], [])))
+    last = {s: extras[s]["ind.strength"].iloc[-1] for s in groups}
+    check("three rising stocks outrank four falling ones, each stock reading its own group",
+          last == {"A": 1, "B": 1, "C": 1, "D": 2, "E": 2, "F": 2, "G": 2}, (last, gaps))
+
+
 def _series(n, slope):
     return [100.0 * (1 + slope) ** i for i in range(n)]
 

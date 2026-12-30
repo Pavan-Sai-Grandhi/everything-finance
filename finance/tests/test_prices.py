@@ -4,8 +4,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from finance.compute import ta
 from finance.sources import prices
-from finance.tests.harness import check, run
+from finance.tests.harness import check, rel_approx, run
 
 
 SCAN_FIXTURE = {
@@ -25,6 +26,57 @@ def _ohlcv_frame():
          "Volume": [5_000_000, 5_500_000, 6_543_210]},
         index=idx,
     )
+
+
+# Yahoo daily bars as downloaded on 2026-12-30, before dividend adjustment:
+# (date, open, high, low, close, adjusted close, volume).
+# KPIL closed at 312.45 on 25 Nov 2020, exactly its 18 Nov high.
+KPIL_TIE = [
+    ('2020-10-28', 250.0, 251.5, 240.0, 249.3, 230.157181, 96065),
+    ('2020-10-29', 245.0, 252.0, 243.0, 250.75, 231.495834, 119100),
+    ('2020-10-30', 250.95, 253.25, 245.0, 249.9, 230.711075, 173170),
+    ('2020-11-02', 249.9, 252.45, 247.05, 249.85, 230.664932, 172430),
+    ('2020-11-03', 252.0, 255.7, 250.35, 253.1, 233.66539, 144041),
+    ('2020-11-04', 252.5, 254.9, 246.0, 250.1, 230.895752, 164672),
+    ('2020-11-05', 253.5, 254.3, 248.25, 250.85, 231.588165, 753439),
+    ('2020-11-06', 250.0, 262.7, 250.0, 254.6, 235.050201, 557013),
+    ('2020-11-09', 259.9, 261.5, 255.0, 257.95, 238.14299, 183419),
+    ('2020-11-10', 261.0, 261.0, 253.05, 256.8, 237.081253, 234777),
+    ('2020-11-11', 258.0, 261.0, 250.4, 255.25, 235.650284, 1600826),
+    ('2020-11-12', 256.55, 258.0, 245.25, 249.45, 230.295654, 865714),
+    ('2020-11-13', 250.3, 257.5, 249.0, 256.1, 236.435028, 375199),
+    ('2020-11-14', 265.0, 304.8, 261.0, 279.0, 257.576599, 695499),
+    ('2020-11-17', 288.0, 299.0, 285.0, 296.95, 274.148285, 1012709),
+    ('2020-11-18', 297.0, 312.45, 292.5, 301.1, 277.979645, 676904),
+    ('2020-11-19', 300.0, 306.0, 296.0, 302.95, 279.687592, 516383),
+    ('2020-11-20', 305.0, 311.25, 305.0, 307.65, 284.026703, 383463),
+    ('2020-11-23', 310.0, 311.0, 294.0, 298.95, 275.994751, 375250),
+    ('2020-11-24', 302.9, 302.9, 289.15, 291.3, 268.932129, 245000),
+    ('2020-11-25', 295.8, 315.95, 295.3, 312.45, 288.45813, 1238702),
+    ('2020-11-26', 316.0, 323.4, 313.0, 316.3, 292.012482, 518905),
+]
+# TCS went ex a 5 rupee dividend on 16 Jul 2020.
+TCS_DIVIDEND = [
+    ('2020-07-14', 2210.0, 2239.0, 2165.0, 2171.95, 1848.00769, 2976738),
+    ('2020-07-15', 2185.0, 2260.0, 2181.1, 2233.9, 1900.71814, 5569321),
+    ('2020-07-16', 2244.0, 2333.0, 2220.1, 2234.75, 1905.706665, 8582118),
+    ('2020-07-17', 2237.0, 2243.9, 2190.05, 2200.75, 1876.712891, 4509135),
+]
+
+
+def _adjusted_history(rows):
+    """`history_df` of a Yahoo reading, with the download replaced by that reading."""
+    from unittest import mock
+    import tempfile
+    import types
+    import pandas as pd
+    frame = pd.DataFrame([r[1:] for r in rows], index=pd.to_datetime([r[0] for r in rows]),
+                         columns=["Open", "High", "Low", "Close", "Adj Close", "Volume"])
+    fake = types.SimpleNamespace(download=lambda *args, **kwargs: frame)
+    with tempfile.TemporaryDirectory() as root, \
+            mock.patch.dict(os.environ, {"EVERYTHING_FINANCE_ARTIFACTS": root}), \
+            mock.patch.dict(sys.modules, {"yfinance": fake}):
+        return prices.history_df("KPIL", "1y", adjusted=True)[0]
 
 
 def test_parse_scan():
@@ -82,6 +134,22 @@ def test_df_to_candles_multiindex():
     df.columns = pd.MultiIndex.from_product([df.columns, ["RELIANCE"]])
     candles = prices._df_to_candles(df)
     check("df_to_candles flattens yfinance MultiIndex columns", len(candles) == 3 and candles[-1]["close"] == 2951.0)
+
+
+def test_a_close_equal_to_the_20_day_high_is_no_breakout():
+    # Intent: a close that only ties the 20-day high must not count as a breakout.
+    df = _adjusted_history(KPIL_TIE)
+    above = ta.feature_series(df, "new_high_20")
+    check("a tie with the 20-day high is not a new high", not above.loc["2020-11-25"], df.tail(8))
+    check("the next close, 0.35 above the 20-day high, is one", above.loc["2020-11-26"], df.tail(8))
+
+
+def test_adjusted_closes_are_yahoos():
+    # Intent: evening out Yahoo's rounding must leave the dividend adjustment itself alone.
+    for name, rows in (("between dividends", KPIL_TIE), ("across a dividend", TCS_DIVIDEND)):
+        df = _adjusted_history(rows)
+        check(f"adjusted closes match Yahoo's {name}",
+              len(df) == len(rows) and all(rel_approx(c, r[5]) for c, r in zip(df["Close"], rows)), df)
 
 
 def test_reconcile_decision():

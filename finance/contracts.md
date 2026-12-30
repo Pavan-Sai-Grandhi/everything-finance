@@ -170,7 +170,7 @@ Consumers: `get_quote` / `get_history` / `run_technical_screen`, plus `compute/{
 and `sources/market.py`. Two truths kept separate: the **TradingView scanner** (public India scan, **no auth**)
 is live/screening truth; **yfinance** is EOD-history truth. Envelope forms:
 - `quote(symbol)` → `data:{symbol, date, name, close, change, change_abs, volume, market_cap_basic, exchange}`.
-- `history(symbol, period="1y", adjusted=False)` → `data:{symbol, period, adjusted, bars, as_of, bars_dropped_invalid, candles:[{date,open,high,low,close,volume}]}`. Index tickers (`^NSEI`, `^CNXIT`) pass through, equities get `.NS`; `adjusted=False` keeps the raw close for reconcile, warmup callers pass `adjusted=True`.
+- `history(symbol, period="1y", adjusted=False)` → `data:{symbol, period, adjusted, bars, as_of, bars_dropped_invalid, candles:[{date,open,high,low,close,volume}]}`. Index tickers (`^NSEI`, `^CNXIT`) pass through, equities get `.NS`; prices are split-adjusted either way. `adjusted=True` also adjusts for dividends, with one factor for every session between two dividends so that equal prices stay equal; warmup callers pass it, and reconcile keeps the raw close.
 - `history_df(symbol, period="1y", adjusted=True)` → `(pandas OHLCV frame, gaps)` — fed straight to `ta.add_indicators`.
 - `screen(filters, columns=None, limit=50)` → `data:{filters, count, candidates:[…], rows:[…]}`.
 - `reconcile(symbol, tolerance=0.01)` → `data:{symbol, tv_close, yf_close, divergence_pct, tolerance, agree}`; a divergence beyond tolerance is a `gap`.
@@ -434,10 +434,10 @@ and `equity_path`, named by content hash, so a rerun with different results writ
 returns the metrics with a gap.
 
 The JSON holds config, summary, buy-and-hold comparison, caveats and gaps. The trades CSV holds fill and exit
-prices, `initial_stop`, final `sl` and `target`, quantity, net P&L, R and dates. **R is measured from the actual
-fill to the original stop**, not from the signal close; with no positive initial risk, R is null. Per-year
-figures (`by_year_pnl`, `by_year_expectancy_R`) group by exit year, and the current year is marked partial.
-With no trades, means and profit factor are null.
+prices, `initial_stop`, `sl` (the stop in force at the exit) and `target`, quantity, net P&L, R and dates.
+**R is measured from the actual fill to the original stop**, not from the signal close; with no positive
+initial risk, R is null. Per-year figures (`by_year_pnl`, `by_year_expectancy_R`) group by exit year, and the
+current year is marked partial. With no trades, means and profit factor are null.
 
 The equity CSV has one column per symbol, each an independent account. `return_on_capital_pct` divides total
 account gains by `capital_per_symbol × symbols_tested`, counting accounts that never traded. Symbols that
