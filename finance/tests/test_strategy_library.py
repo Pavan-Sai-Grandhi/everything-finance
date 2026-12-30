@@ -400,12 +400,23 @@ with nse():
     # 1:2 on 7 shares: 10 whole ones, and half a share paid in cash.
     odd = held("TRENT", "2026-06-02", fill=3000, stop=2850, qty=7)
     env = close(odd, ("2026-06-08", 10, 2100), charges=0)
+    # R stays on the 7 shares' risk, 1050, while P&L covers only the 10 shares sold.
     check("an odd lot takes the whole shares and says what is left out",
-          figures(env) == (10, 2100.0, 1000.0, 1.0) and "fraction of a share" in env["gaps"][0], env)
-    check("and is counted", counted(reviewed(odd, env["data"]["result"]), 1.0), env)
+          figures(env) == (10, 2100.0, 1000.0, 0.952) and env["data"]["result"].get("costed_qty") == 10
+          and "fraction of a share" in env["gaps"][0], env)
+    check("and is counted", counted(reviewed(odd, env["data"]["result"]), 0.952), env)
     env = close(odd, ("2026-06-03", 2, 3000), ("2026-06-08", 7, 2100), charges=0)
     check("a fraction is reported when part was sold first",
-          figures(env) == (10, 2070.0, 700.0, 0.7) and "fraction of a share" in env["gaps"][0], env)
+          figures(env) == (10, 2070.0, 700.0, 0.667) and "fraction of a share" in env["gaps"][0], env)
+    # 1 sold first leaves 6, which become 9: nothing is paid out and all 7 bought are accounted for.
+    env = close(odd, ("2026-06-03", 1, 3000), ("2026-06-08", 9, 2100), charges=0)
+    check("an exit that avoids the fraction costs every share bought",
+          env["ok"] and not env["gaps"] and figures(env) == (10, 2085.714286, 900.0, 0.857)
+          and env["data"]["result"].get("costed_qty") == 10.5, env)
+    check("and the review counts those figures", counted(reviewed(odd, env["data"]["result"]), 0.857), env)
+    out = reviewed(odd, dict(env["data"]["result"], costed_qty=12))
+    check("a record costing shares the position never had is left out",
+          out["strategies"][0]["metrics"]["trades_closed"] == 0 and "costed_qty" in out["gaps"][0], out)
 
     # A factor of 2/3 leaves a fill with no exact paisa value; many shares must still reconcile.
     big = held("TRENT", "2026-06-02", fill=1000, stop=950, qty=30000)

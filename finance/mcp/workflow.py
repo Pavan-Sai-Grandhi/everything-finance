@@ -87,9 +87,10 @@ def select_strategy(purpose: str | None = None, out: str | None = None) -> dict:
                 "`exits` lists every broker exit execution as {trade_id, date, quantity, price}, "
                 "as each executed; `source` is kite | upstox; `charges` are the actual entry "
                 "plus exit charges, omitted when unknown. The fill, stop and quantity are read "
-                "across NSE bonuses and splits (`restated`), and exit_price and exit_qty are in "
-                "the last exit's share terms. ok:false when the exits do not cover the whole "
-                "entry or that cannot be verified: the trade is not closed."
+                "across NSE bonuses and splits (`restated`), and exit_price, exit_qty and "
+                "costed_qty (the shares P&L is on) are in the last exit's share terms. ok:false "
+                "when the exits do not cover the whole entry or that cannot be verified: the "
+                "trade is not closed."
 )
 def reconcile_close(trade: str, exits: list, source: str, charges: float | None = None) -> dict:
     return _library.reconcile_close(trade, exits, source, charges=charges)

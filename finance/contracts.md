@@ -598,14 +598,17 @@ filled quantity, and keeps `plan.entry` and the original `plan.stop`. It appends
 A partial exit, a position missing from the broker, or the user agreeing to an exit does not close the
 artifact; only broker exit executions do.
 
-On close, `result` carries `{exit_date, exit_reason, exit_price, exit_qty, charges, realized_R, realized_pnl,
-holding_sessions, execution: {source, exit_trade_ids}}`. `exit_reason` is
+On close, `result` carries `{exit_date, exit_reason, exit_price, exit_qty, costed_qty, charges, realized_R,
+realized_pnl, holding_sessions, execution: {source, exit_trade_ids}}`. `exit_reason` is
 `EXIT_STOP|EXIT_THESIS|EXIT_TARGET|EXIT_TIME|MANUAL`; `execution.source` is `kite|upstox` with the broker's
-trade IDs. `exit_qty` and `exit_price` are in the share terms of `exit_date`, the last exit: `exit_qty` covers
-the whole `sizing.qty`, and `exit_price` is the rupees received over that many shares. `charges` are the actual
-entry and exit charges. With fill, stop and quantity read to `exit_date` (below), net P&L = (exit − fill) × qty
-− charges, signed for direction; realized R = net P&L / ((fill − stop) × qty). A missing input leaves the
-derived figures null with a gap; they are never filled from a quote.
+trade IDs. `exit_qty`, `costed_qty` and `exit_price` are in the share terms of `exit_date`, the last exit.
+`exit_qty` covers the whole `sizing.qty`. `costed_qty` is the shares the executions account for, a share exited
+before an ex-date counting as all it would have become; it differs from `exit_qty` only where an action paid a
+fraction out in cash, and absent reads as `exit_qty`. `exit_price` is the rupees received over `costed_qty`.
+`charges` are the actual entry and exit charges. With fill and stop read to `exit_date` (below), net P&L =
+(exit − fill) × `costed_qty` − charges, signed for direction; realized R = net P&L / the fill-to-stop risk on
+the whole recorded `sizing.qty`. A missing input leaves the derived figures null with a gap; they are never
+filled from a quote.
 
 `reconcile_close` works out `result`, all but `exit_reason` and `holding_sessions`, from the artifact, the exit
 executions `[{trade_id, date, quantity, price}]` as each traded, `source` and `charges`. It refuses exits that
@@ -824,7 +827,7 @@ or less goes unseen. `test_levels.py`.
 
 A close compares no price series, because executions carry the prices traded. Its fill, stop and quantity take
 every action dated after they were written and on or before the exit date. A fraction of a share an action pays
-out in cash is left out of the figures, with a gap. While NSE's list cannot be read, only a close whose values
+out in cash is left out of P&L, with a gap. While NSE's list cannot be read, only a close whose values
 were all written on its exit date is verified, and `update_spec` leaves the spec of a strategy holding any other
 as it is. `test_strategy_library.py`.
 

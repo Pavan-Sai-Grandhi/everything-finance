@@ -231,9 +231,16 @@ def closed_result(trade):
     if exit_qty != whole:
         since = f": the {qty:g} shares entered are {whole} after {fill.note}" if whole != qty else ""
         raise ValueError(f"need exit quantity equal to the full matched entry quantity{since}")
+    # P&L is on the shares the exits account for, which can differ from exit_qty only where an
+    # action paid a fraction out in cash: less than one share of each.
+    full = qty / fill.factor()
+    cash = sum(1 / fill.after(action["ex_date"]) for action in fill.actions)
+    costed = _number(result.get("costed_qty", exit_qty))
+    if costed is None or costed <= 0 or not full - cash - 1e-5 <= costed <= full + 1e-5:
+        raise ValueError("costed_qty is not a number of shares this position's exits can account for")
     entry, stop = entry * fill.factor(), stop * stopped.factor()
-    net_pnl = _net_pnl(direction, entry, exit_price, whole, costs)
-    computed_r = _net_r(direction, entry, stop, whole, net_pnl)
+    net_pnl = _net_pnl(direction, entry, exit_price, costed, costs)
+    computed_r = _net_r(direction, entry, stop, full, net_pnl)
     if computed_r is None:
         raise ValueError("original fill-to-stop risk must be positive and calculations finite")
     if abs(net_pnl - _number(result["realized_pnl"])) > 0.02 or abs(computed_r - realized) > 0.011:
@@ -270,8 +277,10 @@ def reconcile_close(trade, exits, source, charges=None):
     executions `[{trade_id, date, quantity, price}]`, each as it executed.
 
     Refused unless the exits take exactly what was open, counting the shares each bonus or
-    split added by that day. Price and quantity come back in the last exit's share terms. A
-    figure that needs unknown charges, or a stop that is unknown or locks in a gain, is null.
+    split added by that day. Price and quantities come back in the last exit's share terms. P&L
+    is on the shares the exits account for (`costed_qty`) and R divides it by the risk on the
+    whole entry. A figure that needs unknown charges, or a stop that is unknown or locks in a
+    gain, is null.
     """
     try:
         doc = load_yaml(trade)
@@ -310,9 +319,13 @@ def reconcile_close(trade, exits, source, charges=None):
                          "the trade stays open")
 
     whole = fill.count(qty)
-    # Rupees received do not depend on share terms, so their average over the whole entry is
-    # the exit price in the last exit's terms even when part was sold before an ex-date.
-    exit_price = round(sum(count * price for _, count, price in fills) / whole, 6)
+    # A share exited before an ex-date counts as all it would have become, so this is what was
+    # bought less any fraction paid out in cash. Rupees received do not depend on share terms,
+    # which makes their average over it the exit price in the last exit's terms.
+    costed = round(sum(count / fill.after(day) for day, count, _ in fills), 6)
+    costed = int(costed) if costed.is_integer() else costed
+    exit_price = round(sum(count * price for _, count, price in fills) / costed, 6)
+    full = qty / fill.factor()
     stop = _number(plan.get("stop"))
     stop = stop if stop is not None and stop > 0 else None
     gaps, pnl, realized = [], None, None
@@ -322,17 +335,16 @@ def reconcile_close(trade, exits, source, charges=None):
         gaps.append("charges unknown: realized_pnl and realized_R are null")
     else:
         now = entry * fill.factor()
-        pnl = _net_pnl(direction, now, exit_price, whole, costs)
+        pnl = _net_pnl(direction, now, exit_price, costed, costs)
         if stop is not None:
-            realized = _net_r(direction, now, stop * stopped.factor(), whole, pnl)
+            realized = _net_r(direction, now, stop * stopped.factor(), full, pnl)
             if realized is None:
                 gaps.append("the recorded stop is not on the losing side of the fill, so it states no "
                             "risk: realized_R is null")
             else:
                 realized = round(realized, 3)
         pnl = round(pnl, 2)
-    sold = sum(count / fill.after(day) for day, count, _ in fills)
-    if sold < qty / fill.factor() - 1e-6:
+    if costed < full - 1e-5:
         gaps.append(f"a fraction of a share from {fill.note} was paid out in cash, not by an exit "
                     "execution; these figures leave that cash out")
 
@@ -343,7 +355,7 @@ def reconcile_close(trade, exits, source, charges=None):
                     ("qty", qty, whole, fill))
                 if value != written]
     result = {"exit_date": exit_date, "exit_price": exit_price, "exit_qty": whole,
-              "charges": costs, "realized_pnl": pnl, "realized_R": realized,
+              "costed_qty": costed, "charges": costs, "realized_pnl": pnl, "realized_R": realized,
               "execution": {"source": source, "exit_trade_ids": ids}}
     return spine.envelope(True, _SOURCE, {"symbol": doc.get("symbol"), "result": result,
                                           "restated": restated}, gaps)

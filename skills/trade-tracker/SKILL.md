@@ -87,6 +87,7 @@ result:
   exit_reason: EXIT_STOP        # EXIT_STOP | EXIT_THESIS | EXIT_TARGET | EXIT_TIME | MANUAL
   exit_price: 89.5
   exit_qty: 50                  # sizing.qty in the exit date's shares
+  costed_qty: 50                # shares the executions account for; P&L is on these
   charges: 25                   # actual entry + exit charges
   realized_R: -1.1
   realized_pnl: -550
