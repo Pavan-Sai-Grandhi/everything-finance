@@ -120,6 +120,7 @@ never re-implemented in a skill:
 | `relative_strength.py` | *(internal to `stock_scan`/`sector_scan`)* | windowed returns + Leading/Improving/Weakening/Lagging classification — the one RS definition |
 | `backtest.py` | `run_backtest` | trading spec → historical expectancy, profit factor, drawdown vs buy-and-hold |
 | `trade_check.py` | `check_trade` | a trade-idea artifact + decision prices → recommendation and unrealized position metrics. It is not proof of an execution |
+| `levels.py` | *(internal to `trade_check`/`alerts`)* | how a stored level or fill reads across NSE bonuses and splits (see *Levels across bonuses and splits*) |
 | `fund_scan.py` | `get_fund_scan` | a whole SEBI sub-category → gated, scored shortlist (rolling-return math from `rolling.py`) |
 | `lookthrough.py` | `get_fund_lookthrough` | complete holdings + per-stock ratios → weighted portfolio valuation, cap tilt, concentration |
 | `debt_fund.py` | `run_debt_scenarios` | factsheet YTM, modified duration, TER → one-year return at yield −1, 0, +1 points (and any extra shifts) |
@@ -138,7 +139,7 @@ never re-implemented in a skill:
 | `debate.py` | `resolve_analysis_mode` `decide_debate_round` | the deep-analysis mode; whether the debate runs another round |
 | `verdict.py` | `bound_call` | the legs' integrity, financials, valuation and sector reads → the strongest call a long-term verdict may make, and whether a given call is within it |
 
-`test_{context,screen,stock_scan,sector_scan,backtest,trade_check,fund_scan,lookthrough,debt_fund,rolling,dcf,relval,governance,insurance_math,alerts,technicals,holdings,allocation,wealth,budget,strategy_library,debate,verdict}.py`;
+`test_{context,screen,stock_scan,sector_scan,backtest,trade_check,fund_scan,lookthrough,debt_fund,rolling,dcf,relval,governance,insurance_math,alerts,levels,technicals,holdings,allocation,wealth,budget,strategy_library,debate,verdict}.py`;
 `backtest.py` from both sides — spec interpretation via `compute/strategy.py` in `test_screen.py`, and the
 Backtesting.py wiring (fill timing, cost, stop/target precedence, time-stop) in `test_backtest.py`.
 
@@ -146,8 +147,9 @@ Backtesting.py wiring (fill timing, cost, stop/target precedence, time-stop) in 
 Consumers: `get_filings` / `get_shareholding` / `get_corporate_actions`, read by `filings-watch`,
 `daily-brief`, `news-scan`; `results_dates` by `compute/spec_inputs.py` (`inputs.events: nse_results`).
 `price_actions()` → `({symbol: [{ex_date, factor, subject}]}, gap)` is every NSE bonus, split,
-demerger and scheme ex-date from one market-wide request, cached for the day; `factor` is the share of the old
-price a bonus or split leaves and null for a demerger or scheme. `breaks.py` reads it.
+demerger and scheme ex-date, those announced for the next 90 days included, from one market-wide request,
+cached for the day; `factor` is the share of the old price a bonus or split leaves and null for a demerger or
+scheme. `breaks.py` and `compute/levels.py` read it.
 `results_dates(symbol, years, fresh=False)` → envelope `data:{symbol, years, events:[IST timestamp…]}` from the
 announcement archive, a year per request: `Financial Result Updates`, or a board-meeting outcome naming financial
 results or statements; filings within 5 days collapse to the first. A bare board-meeting outcome is left out,
@@ -582,6 +584,7 @@ plan:
   entry: 100
   stop: 90
   target: 130
+  # set_on: 2026-03-01          # the day stop and target were last rewritten; absent means `created`
   rrr: 3.0
   time_stop_sessions: 20
   entry_basis: "prior 20d high + volume confirmation"
@@ -609,7 +612,7 @@ automatically. `profit_factor` is computed in R, not rupees. `update_spec` write
 `live_performance.eligible_for_selection` only for at least ten verified closes. Closed artifacts without
 execution IDs or charges stay excluded until the user reconciles them with broker records.
 
-`check_trade` reads `plan, direction, thesis_invalidation, strategy, fill_avg, entry_date, sizing`. An explicit
+`check_trade` reads `plan, direction, thesis_invalidation, strategy, created, fill_avg, entry_date, sizing`. An explicit
 `entry` argument overrides `fill_avg`; it never falls back to `plan.entry`. Sessions held counts bars after the
 fill session, and is unknown when history does not reach the entry unless `sessions_held` is passed. Only
 complete price conditions are evaluated; qualitative or compound ones go to `manual_review`, and a trade with
@@ -621,8 +624,16 @@ Decision prices come from `prices.history` or a supplied OHLCV file. `data.as_of
 checked against the stop, so a breach followed by a recovery still exits, and the reason names the breaching
 session. On the fill day, or with no fill date, only the close is used. Plan levels are compared with
 unadjusted bars; moving-average conditions use adjusted bars from the newest price break on and go to
-`manual_review` if those do not end on the decision bar. The skill raises time-stop alerts as revalidation
-reminders and does not convert sessions to calendar dates.
+`manual_review` if those do not end on the decision bar.
+
+Stop and target (dated `plan.set_on`, else `created`), numeric conditions (`created`), the fill and the
+recorded `sizing.qty` (`entry_date`) are read across bonuses and splits (below). An `entry` argument is that
+same fill, at the price it executed, and is read like `fill_avg`; a `qty` argument is the count held now and is
+taken as given. `metrics` carries stop, target, fill and quantity in today's share terms, and `restated` lists
+`{field, written, now, actions:[{ex_date, subject, factor}]}` for each of those that changed; a restated
+condition is named only in its reason. A value that cannot be read is null with a gap; the verdict is `REVIEW`
+when nothing else fires and a price level could not be read, or its crossing could not be confirmed. The skill
+raises time-stop alerts as revalidation reminders and does not convert sessions to calendar dates.
 
 ## Artifact: document cache
 **Producer:** `get_documents` (on `sources/documents.py`) → one `.txt` per document under
@@ -770,6 +781,7 @@ curates. **Schema/logic:** `finance/compute/alerts.py`. **Location:** one file p
 | `subject` | `{type: stock\|fund\|strategy\|portfolio\|sector\|market, id}` |
 | `kind` | `price_cross\|filing_act_on\|time_stop\|regime_change\|revalidate_due\|reanalyze_due\|rebalance_due\|sip_due\|sector_refresh_due\|opportunity\|investigate\|custom` |
 | `trigger` | one of `{metric: close, op, level}` (price), `{due}` (date), `{check, args}` (needs a skill run) |
+| `level_date` | the day a price trigger's level was written; a refresh moves it only when the trigger changes |
 | `action` | `{text, suggest}` — human-facing verdict + optional command to surface |
 | `severity` | `info\|watch\|act` |
 | `status` | `open\|triggered\|snoozed\|done\|expired` |
@@ -781,14 +793,35 @@ since `updated_at` crossed it, and a `due` trigger on or after its date; reads r
 `sources.prices.history`, never today's unfinished bar; records the crossing in the log and returns
 `(fired, gaps)` with `fired_on`/`fired_close`; ignores `{check}`), `set_status`, `snooze`, `sweep`, `manage`
 (the `manage_alerts` surface: list/add/dismiss/snooze/sweep/evaluate, `list` ordered `act`→`watch`→`info`).
+A price level is read across bonuses and splits (below) as of `level_date`. `evaluate` compares each close in
+its own terms; a fired alert whose level is not the one written also carries `fired_level` and `restated_for`,
+and `data.restated` lists `{id, symbol, level, restated_level, actions}` for every level now read differently.
+A level that cannot be read, or whose crossing cannot be confirmed, stays open with a gap. `list` adds
+`restated: {level, actions}` or `held` to such an item. The stored trigger is never rewritten. An alert with no
+`level_date` is read from `created_at`, and held if its last refresh would read it differently.
 **Invariant:** the SessionStart hook evaluates the session's alerts and prints what fired, so a crossing
 surfaces without a `daily-brief`; nothing evaluates `{check}` alerts or places an order. `test_alerts.py`.
+
+## Levels across bonuses and splits
+
+`finance/compute/levels.py`, read by `check_trade` and `evaluate`. From the ex-date of a bonus or split dated
+after a level was written, the level is multiplied by the share of the old price the action leaves. Yahoo
+usually restates its whole history, so every bar is in the new terms. Where its series still steps (a break on
+the ex-date; on 1 January of that year, where one jump can carry several of the year's ex-dates; or up to 30
+days before), the bars before the step are in the old terms: a level written before the ex-date meets them as
+written, one written after it is divided by that share for them. A level is held when the step cannot be placed:
+the ex-date has arrived and the series has neither a step nor a session from it; the series steps before an
+ex-date still ahead; the level was written between an early step and the ex-date; a jump beside the action that
+its ratio does not explain; or a price file without `open`. Without NSE's list nothing is restated and a
+crossing is not confirmed. Demergers are not restated, and a bonus Yahoo applies early that moves the price 25%
+or less goes unseen. `test_levels.py`.
 
 ## Artifact: watchlist
 **Producer/consumer:** `daily-brief` (auto-adds *vetted* opportunities, recommends pruning; never
 auto-removes). **Location:** `artifacts/state/watchlist.json`. Shape:
 `{"watchlist": [{ticker, added, source, note}], "positions": [{ticker, entry, sl, target, qty,
-entry_date}]}`. The `positions` array is also the last rung of the holdings precedence in
+entry_date, set_on?}]}`. `set_on` is the day a row's figures were last rewritten; without it they date from
+`entry_date`. The `positions` array is also the last rung of the holdings precedence in
 `resolve_holdings` (pass the file as `portfolio`).
 
 ## Artifact: budget merchant map

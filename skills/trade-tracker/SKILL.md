@@ -44,7 +44,11 @@ position's alerts done only after the close is confirmed.
 ## 3. Re-validate mechanically
 
 `check_trade(trade=<artifact>, entry=<broker fill>, qty=<live qty>, ltp=<live price>)`. A personal
-price values unrealized P&L only. Report stale bars and every gap, and save the envelope to
+price values unrealized P&L only. `entry` is the order-history execution price as it traded and
+`qty` the live quantity. The tool reads the fill and the artifact's levels across bonuses and
+splits, so quote `metrics.entry`, `metrics.stop` and `metrics.target`, not the recorded figures, and
+name what `data.restated` changed. If the user rewrites `plan.stop` or
+`plan.target`, set `plan.set_on` to that day. Report stale bars and every gap, and save the envelope to
 `artifacts/trade-tracker/<date>/validate-<SYMBOL>.json`. Pass `ohlcv=<csv>` only when the series
 must come from a file.
 
@@ -92,9 +96,11 @@ ids or charges.
 
 ## Alerts (`manage_alerts`, `created_by: trade-tracker`, `subject_type: stock`)
 
-- **Exit watch**: the stop and the target as `price_cross` triggers (long: `<=` stop, `>=`
-  target; short reversed), `metric: close`, `severity: act` for the stop,
-  `suggest: "/trade-tracker <SYMBOL>"`, `dedup_key: stop-<SYMBOL>` and `target-<SYMBOL>`.
+- **Exit watch**: `check_trade`'s `metrics.stop` and `metrics.target` as `price_cross` triggers
+  (long: `<=` stop, `>=` target; short reversed), `metric: close`, `severity: act` for the stop,
+  `suggest: "/trade-tracker <SYMBOL>"`, `dedup_key: stop-<SYMBOL>` and `target-<SYMBOL>`. When one
+  is null (held), leave its alert as it is. When a gap says levels are read as written, change and
+  raise neither: the figure may predate a bonus, and an alert re-raised with it would fire.
 - **Time stop**: `check: trade-tracker`, `severity: watch`, `dedup_key: timestop-<SYMBOL>`. Count
   sessions from `entry_date` at each check; never turn them into a calendar date.
 - **Regime change** (strategy-linked): `kind: regime_change`, `check: trade-tracker`,

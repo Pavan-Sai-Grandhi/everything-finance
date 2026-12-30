@@ -431,6 +431,8 @@ def _action_factors(subject):
 
 # One market-wide request carries every ex-date; NSE's per-symbol answer keeps only the last 20.
 _ACTIONS_FROM = "01-01-1996"
+# Announced ex-dates too: Yahoo can restate a price before the ex-date.
+_ACTIONS_AHEAD = timedelta(days=90)
 _ACTIONS_RETRY_S = 300
 _actions_lock = threading.Lock()
 _actions_memo = None
@@ -442,7 +444,7 @@ def _fetch_price_actions():
     if cached and cached.get("ok") is True and isinstance(cached["data"].get("actions"), dict):
         return cached["data"]["actions"], None
     url = _CA_URL + "?" + urlencode({"index": "equities", "from_date": _ACTIONS_FROM,
-                                     "to_date": date.today().strftime("%d-%m-%Y")})
+                                     "to_date": (date.today() + _ACTIONS_AHEAD).strftime("%d-%m-%Y")})
     rows, gap = _nse_json(url, _CA_REFERER)
     actions = {}
     for row in rows:
@@ -465,7 +467,7 @@ def _fetch_price_actions():
 
 def price_actions():
     """-> ({symbol: [{ex_date, factor, subject}]}, gap): every NSE bonus, split, demerger and
-    scheme ex-date, fetched once a day. A failure is kept for a few minutes, so an unreachable
+    scheme ex-date, announced ones included, fetched once a day. A failure is kept for a few minutes, so an unreachable
     NSE does not stall each symbol of a scan."""
     global _actions_memo
     with _actions_lock:

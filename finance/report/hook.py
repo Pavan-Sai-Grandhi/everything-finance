@@ -54,8 +54,10 @@ def _alert_lines(cwd):
             price = f" close {a['fired_close']:g}" if "fired_close" in a else ""
             act = a.get("action") or {}
             suggest = f" -> {act['suggest']}" if act.get("suggest") else ""
+            restated = (f" (level {a['trigger']['level']} is {a['fired_level']:g} after {a['restated_for']})"
+                        if "fired_level" in a else "")
             lines.append(f"- [{a['severity']}] {a['subject']['id']}{price} on {a['fired_on']}: "
-                         f"{act.get('text', a['kind'])}{suggest}")
+                         f"{act.get('text', a['kind'])}{restated}{suggest}")
     earlier = [a for a in waiting if a["id"] not in {f["id"] for f in fired}]
     if earlier:
         lines.append(f"everything-finance alerts: {len(earlier)} earlier triggered alert(s) still await "

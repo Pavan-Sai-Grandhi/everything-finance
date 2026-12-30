@@ -61,6 +61,8 @@ finance/
   before it. Where an NSE bonus or split ratio accounts for the jump it restates the adjusted
   series instead. Indicators, signals, both backtests, basket indices, close series and the trade
   check's averages cut at the breaks left; stored stop, target and alert levels do not.
+- **`compute/levels.py`** is the one definition of reading a stored level or fill across an NSE
+  bonus or split: restated in each bar's share terms, or held when those cannot be told.
 - **`paths.py`** is the single artifact-path authority; never hardcode an artifact path.
 - **`mcp/`** servers are declaration and delegation only: a tool body is one call into the
   library, and the library returns the envelope. A tool that takes bulk input takes a file path.

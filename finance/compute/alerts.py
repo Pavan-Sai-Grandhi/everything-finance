@@ -11,12 +11,11 @@ import warnings
 import os
 import re
 
-from datetime import datetime
-from zoneinfo import ZoneInfo
-
 import yaml
 
 from finance import paths, spine
+from finance.compute import levels
+from finance.compute.levels import india_today as _india_today
 from finance.sources import prices
 from finance.spine import today as _today
 
@@ -87,7 +86,7 @@ def _validate(alert, expected_id=None):
             raise ValueError("invalid metric trigger")
     elif not isinstance(trigger['check'], str) or not trigger['check'].strip() or ('args' in trigger and not isinstance(trigger['args'], dict)):
         raise ValueError("invalid check trigger")
-    for field in ('created_at','updated_at','expires_at','snooze_until'):
+    for field in ('created_at','updated_at','level_date','expires_at','snooze_until'):
         if field in alert:
             alert[field] = _date(alert[field])
     if alert['status'] == 'snoozed' and not alert.get('snooze_until'):
@@ -179,10 +178,14 @@ def create(created_by, subject, kind, trigger, action, severity="watch",
                 if a.get("subject") != subject or a.get("kind") != kind:
                     raise ValueError("dedup key belongs to another alert subject or kind")
                 note = "refreshed"
+                changed = a.get("trigger") != trigger
                 # A new trigger is a new watch: re-arm it so it can fire on its own crossing.
-                if a.get("status") == "triggered" and a.get("trigger") != trigger:
+                if a.get("status") == "triggered" and changed:
                     a["status"] = "open"
                     note = "refreshed; re-armed on the new trigger"
+                # The same level re-raised is still the one written on its first date.
+                if changed and 'metric' in trigger:
+                    a["level_date"] = today
                 a.update(trigger=trigger, action=action, severity=severity,
                          updated_at=today)
                 if expires_at:
@@ -204,6 +207,8 @@ def create(created_by, subject, kind, trigger, action, severity="watch",
         "dedup_key": dedup_key,
         "log": [{"date": today, "note": f"created by {created_by}"}],
     }
+    if 'metric' in trigger:
+        alert["level_date"] = today
     if expires_at:
         alert["expires_at"] = expires_at
     if snooze_until:
@@ -244,34 +249,55 @@ def snooze(alert_id, until, note=None):
     return _save(a)
 
 
-@_transaction
-def _india_today():
-    return datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
+def _level_reading(alert, today, dates=None, found=()):
+    """How the alert's level is read across bonuses and splits (`levels.Reading`)."""
+    written = alert.get("level_date")
+    if not written:
+        # An alert without one: the level dates from creation, or from a later refresh that
+        # changed it, which the log does not tell apart.
+        refreshed = [str(entry["date"]) for entry in alert.get("log", [])
+                     if str(entry.get("note", "")).startswith("refreshed")]
+        created = str(alert.get("created_at") or alert["updated_at"])
+    readings = [levels.read(alert["subject"]["id"], day, today, dates, found)
+                for day in ([written] if written else [created, *refreshed[-1:]])]
+    first, last = readings[0], readings[-1]
+    if first.held or last.held:
+        return first if first.held else last
+    if first.changes != last.changes:
+        return levels.Reading(held=f"its level may have been written before or after "
+                                   f"{first.note or last.note}; dismiss it and add it again")
+    return first
 
 
 def _completed_closes(symbol, today, gaps):
-    """[(date, close)] for completed sessions before `today`, or None. Today's bar is left
-    for the next evaluation: an intraday print is not a close."""
+    """([(date, close)] of the completed sessions before `today`, every session date, price
+    breaks), or None. Today's bar is left for the next evaluation: an intraday print is not a
+    close."""
     env = prices.history(symbol, period="1y", adjusted=False)
     candles = (env.get("data") or {}).get("candles") or []
     if env.get("ok") is not True or not candles:
         gaps.append(f"{symbol}: no daily closes ({'; '.join(env.get('gaps') or ['source failed'])}); "
                     "its alerts were not evaluated")
         return None
-    return [(c["date"], c["close"]) for c in candles if c["date"] < today]
+    return ([(c["date"], c["close"]) for c in candles if c["date"] < today],
+            [c["date"] for c in candles], env["data"].get("breaks", []))
 
 
-def evaluate(alerts):
+def evaluate(alerts, restated=None):
     """Fire every open `metric: close` alert whose level any completed close crossed since
     the alert was last set (`updated_at`), and every `due` alert on or past its date.
 
     Reads closes through the price source itself, so a crossing between two checks is never
-    missed. `{check}` alerts need a skill run and are left alone. Newly fired alerts are marked
+    missed. A level written before an NSE bonus or split is compared in the terms of each close,
+    and one that cannot be read, or whose crossing cannot be confirmed, stays open with a gap.
+    `{check}` alerts need a skill run and are left alone. Newly fired alerts are marked
     `triggered` with the crossing in their log; returns (fired, gaps), each fired alert
-    carrying `fired_on` and, for a price, `fired_close`.
+    carrying `fired_on` and, for a price, `fired_close`, plus `fired_level` and
+    `restated_for` when the level is not the one written. `restated`, a list, collects every
+    level now read differently from how it was written.
     """
     today = _india_today()
-    gaps, fired, closes = [], [], {}
+    gaps, fired, closes, unread = [], [], {}, {}
     # Unreadable records are the caller's load to report; re-reading only refreshes status.
     current = {a["id"]: a for a in load_all([])}
     for supplied in alerts:
@@ -292,18 +318,38 @@ def evaluate(alerts):
         symbol = subject["id"]
         if symbol not in closes:
             closes[symbol] = _completed_closes(symbol, today, gaps)
-        series = closes[symbol]
-        if series is None:
+        if closes[symbol] is None:
             continue
+        series, dates, found = closes[symbol]
         op, level = _OPS[trig["op"]], spine.f(trig["level"])
+        watch = f"alert {a['id']}: {symbol} close {trig['op']} {level:g}"
+        reading = _level_reading(a, today, dates, found)
+        if reading.held:
+            gaps.append(f"{watch} not evaluated: {reading.held}")
+            continue
+        if restated is not None and reading.factor() != 1:
+            restated.append({"id": a["id"], "symbol": symbol, "level": level,
+                             "restated_level": reading.at(level), "actions": reading.actions})
         since = str(a["updated_at"])
         if not series or series[0][0] > since:
             gaps.append(f"alert {a['id']}: closes do not reach back to {since}; checked from "
                         f"{series[0][0] if series else 'nothing'}")
-        hit = next(((d, c) for d, c in series if d >= since and op(c, level)), None)
+        hit = next(((d, c) for d, c in series if d >= since and op(c, reading.at(level, d))), None)
+        if reading.unverified:
+            if hit:
+                gaps.append(f"{watch} is crossed by {hit[1]:g} on {hit[0]}, but {reading.unverified}: "
+                            "held, not fired; check for a bonus or split before acting")
+            else:
+                unread[reading.unverified] = None
+            continue
         if hit:
-            fired.append((a, {"fired_on": hit[0], "fired_close": hit[1]},
-                          f"fired: close {hit[1]:g} on {hit[0]} ({trig['op']} {level:g})"))
+            stamp = {"fired_on": hit[0], "fired_close": hit[1]}
+            at, written = reading.at(level, hit[0]), ""
+            if at != level:
+                stamp.update(fired_level=at, restated_for=reading.note)
+                written = f"; written {level:g}, restated for {reading.note}"
+            fired.append((a, stamp, f"fired: close {hit[1]:g} on {hit[0]} ({trig['op']} {at:g}{written})"))
+    gaps.extend(f"{reason}: alert levels are compared as written" for reason in unread)
     out = []
     fired.sort(key=lambda f: (SEVERITY_ORDER[f[0]["severity"]], f[1]["fired_on"]))
     for a, stamp, note in fired:
@@ -355,15 +401,30 @@ def _manage(action, alert_id=None, subject=None, until=None, created_by="alert-m
     gaps = []
     if action == "list":
         items = load_open(subject, gaps)
+        today = _india_today()
+        for alert in items:
+            trig = alert["trigger"]
+            if trig.get("metric") != "close" or alert["subject"]["type"] != "stock":
+                continue
+            reading = _level_reading(alert, today)
+            if reading.held:
+                alert["held"] = reading.held
+            elif reading.factor() != 1:
+                alert["restated"] = {"level": reading.at(spine.f(trig["level"])), "actions": reading.actions}
+            if reading.unverified:
+                gap = f"{reading.unverified}: alert levels are shown as written"
+                if gap not in gaps:
+                    gaps.append(gap)
         items.sort(key=lambda a: (SEVERITY_ORDER.get(a.get("severity"), 9),
                                   a.get("subject", {}).get("id") or ""))
         return spine.envelope(True, _SOURCE,
                               {"action": action, "count": len(items), "alerts": items}, gaps)
 
     if action == "evaluate":
-        fired, eval_gaps = evaluate(load_open(subject, gaps))
+        restated = []
+        fired, eval_gaps = evaluate(load_open(subject, gaps), restated)
         return spine.envelope(True, _SOURCE,
-                              {"action": action, "count": len(fired), "fired": fired},
+                              {"action": action, "count": len(fired), "fired": fired, "restated": restated},
                               gaps + eval_gaps)
 
     if action == "sweep":

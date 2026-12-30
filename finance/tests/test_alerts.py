@@ -6,7 +6,11 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from finance.compute import alerts
+from finance.sources import filings
 from finance.tests.harness import check, summary
+
+# Offline: NSE lists no bonus or split for the names used here. test_levels.py owns those cases.
+filings.price_actions = lambda: ({}, None)
 
 
 def _isolated():
@@ -311,10 +315,12 @@ clash = alerts.manage("add", subject_id="DEDUPB", due="2030-09-01", text="two", 
 check("a rejected alert operation explains why, not just the exception type",
       first["ok"] and not clash["ok"] and any("dedup key" in g for g in clash["gaps"]), clash)
 
+alerts.manage("add", subject_id="NOCLOSE", metric="close", op="<", level=100, text="watch")
 with mock.patch.object(alerts.prices, "history", _history({})):
     env = alerts.manage("evaluate")
+# The stand-in has no series for the symbol, so only a fetch can name it.
 check("evaluate runs through the inbox tool and fetches its own closes",
-      env["ok"] and "fired" in env["data"], env)
+      env["ok"] and any(g.startswith("NOCLOSE: no daily closes") for g in env["gaps"]), env)
 from finance.report import hook
 work = tempfile.mkdtemp()
 os.environ["EVERYTHING_FINANCE_ARTIFACTS"] = os.path.join(work, "artifacts")

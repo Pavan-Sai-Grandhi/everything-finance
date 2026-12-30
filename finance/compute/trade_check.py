@@ -3,15 +3,17 @@
 Decision prices come from prices.history (or a supplied OHLCV CSV). Broker LTP is
 only a mark for unrealized position value. Entry and elapsed sessions require a
 recorded broker fill, not the idea's planned entry or creation date. Shared TA
-primitives define moving averages exactly as in screening and backtesting.
+primitives define moving averages exactly as in screening and backtesting. Recorded
+levels and fills are read across bonuses and splits by `levels.py`.
 """
 import csv
 import re
 
 from finance import breaks
 from finance import spine
+from finance.compute import levels
 from finance.deps import load_yaml
-from finance.sources import prices
+from finance.sources import filings, prices
 
 _SOURCE = "finance.compute.trade_check"
 
@@ -49,6 +51,22 @@ def _price_rows(raw, gaps):
     return sorted(rows, key=lambda row: row["date"])
 
 
+def _file_breaks(symbol, raw):
+    """Price breaks of a supplied OHLCV file, or None when it has no open to find them by."""
+    candles = sorted(({"date": spine.iso_date(row.get("date")), "open": _positive(row.get("open")),
+                       "close": _positive(row.get("close"))} for row in raw),
+                     key=lambda row: str(row["date"]))
+    candles = [row for row in candles if row["date"] and row["close"]]
+    if not all(row["open"] for row in candles):
+        return None
+
+    def actions():
+        listed, gap = filings.price_actions()
+        return listed.get(spine.norm_symbol(symbol), []), gap
+
+    return breaks.find(candles, actions)[0]
+
+
 def parse_ma(text):
     """A complete MA reference, with a valid TA-Lib period (at least two)."""
     match = re.fullmatch(r"(\d+)\s*[-\s]?\s*(?:day\s*)?(ema|dma|sma|ma)", text.lower()) \
@@ -60,11 +78,13 @@ def parse_ma(text):
     return ("ema" if kind == "ema" else "sma", period) if period >= 2 else None
 
 
-def eval_condition(cond, closes, ma_closes=None):
+def eval_condition(cond, closes, ma_closes=None, reading=None):
     """Evaluate only unambiguous price comparisons; prose remains manual review.
 
     `closes` are nominal decision closes; `ma_closes` (default `closes`) is the adjusted
-    series moving averages are computed on, ending on the same bar."""
+    series moving averages are computed on, ending on the same bar. `reading` is how a price
+    level written in the condition is read across bonuses and splits. The status is fired,
+    ok, manual, or doubt when that reading cannot say whether the level was crossed."""
     ma_closes = closes if ma_closes is None else ma_closes
     manual = ("manual", f"cannot evaluate as a price condition: {cond!r}")
     if not isinstance(cond, str) or not closes:
@@ -83,6 +103,7 @@ def eval_condition(cond, closes, ma_closes=None):
         below, level = True, match[1]
 
     ma = parse_ma(level)
+    doubt = None
     if ma:
         kind, period = ma
         if len(ma_closes) < period:
@@ -102,11 +123,20 @@ def eval_condition(cond, closes, ma_closes=None):
         if target is None:
             return manual
         label = f"{target:.2f}"
+        if reading:
+            if reading.held:
+                return ("doubt", f"{cond!r} not checked: {reading.held}")
+            if reading.factor() != 1:
+                target = reading.at(target)
+                label = f"{target:.2f} (written {label}, restated for {reading.note})"
+            doubt = reading.unverified
     last = _positive(closes[-1])
     if last is None:
         return manual
     fired = last < target if below else last > target
     detail = f"close {last:.2f} {'is' if fired else 'not'} {'below' if below else 'above'} {label} — {cond}"
+    if fired and doubt:
+        return ("doubt", f"{detail}, not confirmed: {doubt}")
     return ("fired" if fired else "ok", detail)
 
 
@@ -128,7 +158,12 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
     `entry` overrides the recorded `fill_avg`; planned entries are never used.
     `qty` overrides actual `sizing.qty` on an open artifact. `sessions_held` can
     supply a verified elapsed count when the price history cannot cover the fill.
-    Neither EXIT_* nor an unrealized metric is evidence of an executed exit.
+    What the artifact records is read in each bar's share terms across NSE bonuses and splits:
+    stop, target and conditions as written on `plan.set_on` or `created`, the fill on
+    `entry_date`. A passed `entry` is that same fill and is read the same way; a passed `qty`
+    is the count held now, taken as given. A level that cannot be read, or whose crossing
+    cannot be confirmed, gives REVIEW, not an exit. Neither EXIT_* nor an unrealized metric is
+    evidence of an executed exit.
     """
     identity = {"source_trade": str(trade)}
     try:
@@ -165,6 +200,7 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
 
     stop = positive(plan.get("stop"), "stop")
     target = positive(plan.get("target"), "target")
+    recorded_qty = qty is None
     entry = positive(entry if entry is not None else doc.get("fill_avg"), "fill price")
     qty = positive(qty if qty is not None else
                    sizing.get("qty") if doc.get("status") == "open" else None, "quantity")
@@ -182,14 +218,16 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
 
     # Plan levels are nominal rupees, so breaches are read on unadjusted bars; moving
     # averages use the split/dividend-adjusted series shared with screening/backtests.
-    ma_from = ""
+    ma_from, found = "", []
     try:
         if ohlcv:
             raw = adjusted_raw = load_ohlcv_csv(ohlcv)
+            found = _file_breaks(symbol, raw)
         else:
             env = prices.history(symbol, period="1y", adjusted=False)
             gaps.extend(env.get("gaps", []))
             raw = adjusted_raw = env.get("data", {}).get("candles", [])
+            found = env.get("data", {}).get("breaks", [])
             # The adjusted series is only read by moving-average conditions.
             if any(re.search(r"\b(?:\d+\s*-?\s*(?:day\s*)?)?(?:ema|dma|sma|ma)\b", str(c).lower())
                    for c in invalidations):
@@ -223,17 +261,32 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
     if not window:
         window = [{"date": last["date"], "low": price, "high": price}]
         gaps.append("entry date unknown or same as latest bar — intrabar breaches require post-fill evidence; using close only")
+    today = levels.india_today()
+    dates = [row["date"] for row in rows]
+
+    def reading_from(written_on):
+        return levels.read(symbol, written_on, today, dates, found)
+
+    created = spine.iso_date(doc.get("created")) or entered
+    plan_reading = reading_from(spine.iso_date(plan.get("set_on")) or created) \
+        if stop is not None or target is not None else levels.Reading()
+    thesis_reading = reading_from(created) if invalidations else levels.Reading()
+    fill_reading = reading_from(entered) \
+        if entry is not None or (recorded_qty and qty is not None) else levels.Reading()
+
     long = direction == "long"
-    reasons, manual, thesis_fired = [], [], []
-    checked = stop is not None or target is not None
+    reasons, manual, thesis_fired, doubts, restated = [], [], [], [], []
+    checked = plan_reading.held is None and (stop is not None or target is not None)
     for condition in invalidations:
-        status, detail = eval_condition(condition, closes, ma_closes)
+        status, detail = eval_condition(condition, closes, ma_closes, thesis_reading)
         if status == "manual":
             manual.append(detail)
         else:
             checked = True
             if status == "fired":
                 thesis_fired.append(detail)
+            elif status == "doubt":
+                doubts.append(f"thesis condition: {detail}")
 
     held = session_count(sessions_held, "sessions held", allow_zero=True) if sessions_held is not None \
         else None if missing_bars else sessions_since(rows, entered)
@@ -241,30 +294,77 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
         gaps.append("time stop unassessed — need entry_date and covering price history, or verified sessions_held")
     checked = checked or (time_stop is not None and held is not None)
     adverse, favourable = ("low", "high") if long else ("high", "low")
-    stop_bar = next((row for row in window if stop is not None
-                     and (row["low"] <= stop if long else row["high"] >= stop)), None)
-    target_bar = next((row for row in window if target is not None
-                       and (row["high"] >= target if long else row["low"] <= target)), None)
+    stop_bar = target_bar = None
+    if plan_reading.held:
+        doubts.append(f"stop and target not checked: {plan_reading.held}")
+    else:
+        stop_bar = next((row for row in window if stop is not None
+                         and (row["low"] <= plan_reading.at(stop, row["date"]) if long
+                              else row["high"] >= plan_reading.at(stop, row["date"]))), None)
+        target_bar = next((row for row in window if target is not None
+                           and (row["high"] >= plan_reading.at(target, row["date"]) if long
+                                else row["low"] <= plan_reading.at(target, row["date"]))), None)
+
+    def crossing(name, level, row, side):
+        at = plan_reading.at(level, row["date"])
+        written = "" if at == level else f" (written {level:.2f}, restated for {plan_reading.note})"
+        verb = "breached" if name == "stop" else "reached"
+        return f"{name.upper()} {verb} on {row['date']}: {side} {row[side]:.2f} vs {name} {at:.2f}{written}"
+
+    if plan_reading.unverified:
+        for name, level, row, side in (("stop", stop, stop_bar, adverse),
+                                       ("target", target, target_bar, favourable)):
+            if row:
+                doubts.append(f"{crossing(name, level, row, side)}, not confirmed: {plan_reading.unverified}")
+        stop_bar = target_bar = None
     if stop_bar:
         verdict = "EXIT_STOP"
-        reasons.append(f"STOP breached on {stop_bar['date']}: {adverse} {stop_bar[adverse]:.2f} "
-                       f"vs stop {stop:.2f}")
+        reasons.append(crossing("stop", stop, stop_bar, adverse))
     elif thesis_fired:
         verdict = "EXIT_THESIS"
         reasons.extend(f"thesis invalidated: {detail}" for detail in thesis_fired)
     elif target_bar:
         verdict = "EXIT_TARGET"
-        reasons.append(f"TARGET reached on {target_bar['date']}: {favourable} "
-                       f"{target_bar[favourable]:.2f} vs target {target:.2f} (book or trail per plan)")
+        reasons.append(f"{crossing('target', target, target_bar, favourable)} (book or trail per plan)")
     elif time_stop is not None and held is not None and held >= time_stop:
         verdict = "EXIT_TIME"
         reasons.append(f"TIME stop: held {held} sessions >= {time_stop}, neither stop nor target hit")
+    elif doubts:
+        verdict = "REVIEW"
     else:
         verdict = "HOLD"
         reasons.append("no mechanical exit trigger; review any outstanding gaps and manual conditions")
-    if not checked:
+    if doubts:
+        reasons.extend(doubts)
+        manual.append("check these levels against the NSE bonus or split before acting")
+    if not checked and not doubts:
         gaps.append("no evaluable stop/target/invalidation/time stop — this HOLD is the absence of a check, not a passed one")
         manual.append("nothing mechanical was checked; confirm the plan and conditions by hand")
+    unread = dict.fromkeys(r.unverified for r in (plan_reading, thesis_reading, fill_reading) if r.unverified)
+    gaps.extend(f"{reason}: recorded levels and fills are read as written" for reason in unread)
+
+    # Levels, fill and quantity in today's share terms, which price and the broker's LTP are in.
+    withheld = {}
+
+    def now(field, value, reading, restate):
+        if value is None:
+            return None
+        if reading.held:
+            withheld.setdefault(reading.held, []).append(field)
+            return None
+        if reading.factor() == 1:
+            return value
+        current = restate(value, reading)
+        restated.append({"field": field, "written": value, "now": current, "actions": reading.actions})
+        return current
+
+    stop = now("stop", stop, plan_reading, lambda level, r: r.at(level))
+    target = now("target", target, plan_reading, lambda level, r: r.at(level))
+    entry = now("fill_avg", entry, fill_reading, lambda price, r: r.at(price))
+    if recorded_qty:
+        # A fraction of a share is paid out in cash.
+        qty = now("qty", qty, fill_reading, lambda count, r: int(count / r.factor() + 1e-6))
+    gaps.extend(f"{', '.join(fields)} unavailable: {reason}" for reason, fields in withheld.items())
 
     def metric(value, label):
         number = spine.f(value)
@@ -291,7 +391,7 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
 
     return spine.envelope(True, _SOURCE, {
         **identity, "direction": direction, "as_of": last["date"],
-        "verdict": verdict, "reasons": reasons, "manual_review": manual,
+        "verdict": verdict, "reasons": reasons, "manual_review": manual, "restated": restated,
         "regime_check": "deferred_to_skill" if doc.get("strategy") else "n/a",
         "metrics": {
             "price": round(price, 2), "mark_price": round(mark, 2),

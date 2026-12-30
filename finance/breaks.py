@@ -8,8 +8,8 @@ indicator, trade or return is carried across one.
 
 The one definition. `prices.py` marks the sessions and restates its adjusted series; indicators
 and signals, both backtests, basket indices, close series and the trade check's averages cut at
-the breaks left. Stored stop, target and alert levels are compared with the unadjusted series,
-which is not restated. Dependency-free, like `caps.py`.
+the breaks left. Stored stop, target and alert levels are not cut: `compute/levels.py` reads them
+against the unadjusted series, which is not restated. Dependency-free, like `caps.py`.
 """
 import math
 from datetime import date, timedelta
@@ -49,6 +49,13 @@ def _match(move, actions):
             if off < ACTION_TOLERANCE and (best is None or off < best[0]):
                 best = off, ratio, chosen
     return best and best[1:]
+
+
+def late(move, actions, first):
+    """`_match` for `first`, a year's first session, where Yahoo puts one jump for every bonus and
+    split of that year it applies from there."""
+    return _match(move, [a for a in actions
+                         if a["factor"] is not None and a["ex_date"][:4] == first[:4] and a["ex_date"] > first])
 
 
 def _named(actions):
@@ -95,13 +102,11 @@ def find(candles, load_actions):
             found[on_day] = _named(group)
             if ex_date not in mixed:
                 ratios[on_day] = matched[0], {ex_date}
-    # Yahoo's late form puts one jump on the year's first session, for every action of that
-    # year it applies from there.
     for year, listed in sorted(years.items()):
         first = next((i for i, d in enumerate(dates) if d[:4] == year), None)
         if not first:
             continue
-        matched = _match(moves[first], [a for a in listed if a["ex_date"] > dates[first]])
+        matched = late(moves[first], listed, dates[first])
         if matched:
             ratio, chosen = matched
             days = {a["ex_date"] for a in chosen}

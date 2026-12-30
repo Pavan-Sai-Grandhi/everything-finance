@@ -25,8 +25,15 @@ before tracking.
 3. **EXIT_TARGET**: price reached the target. Book or trail per the plan.
 4. **EXIT_TIME**: held for `time_stop_sessions` with neither stop nor target hit. Dead money has an
    opportunity cost.
-5. **HOLD**: no mechanical condition fired. Resolve `manual_review` and data gaps before calling
+5. **REVIEW**: nothing above fired, and a price level could not be read across a bonus or split,
+   or its crossing could not be confirmed. Check the company action and the broker's price before
+   acting; never exit on it.
+6. **HOLD**: no mechanical condition fired. Resolve `manual_review` and data gaps before calling
    the rationale intact.
+
+A stop, target or fill written before a bonus or split is read in the new share terms. When NSE's
+list of them cannot be read it stays as written and a crossing is not confirmed
+(`finance/compute/levels.py`).
 
 Two layers need judgement:
 

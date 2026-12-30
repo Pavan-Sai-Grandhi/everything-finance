@@ -52,7 +52,8 @@ the equity pass with `prefer=<broker>`.
 3. Suggest `/deep-analysis <T>` (full) on the most serious flags rather than running it.
 4. **Trading positions**: `check_trade` on the recorded trade idea and its fills, applying only
    that plan's stop, target, invalidation and time stop. A breached stop means recommend an exit,
-   not that one happened.
+   not that one happened. `REVIEW` means a level could not be read across a bonus or split: say
+   why, and do not recommend an exit on it.
 
 ## 3. Per-fund health
 
