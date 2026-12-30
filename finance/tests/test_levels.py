@@ -71,7 +71,8 @@ ACTIONS = [
     test_breaks._nse("TECHM", "30-Nov-2026", "Bonus 1:1"),
     test_breaks._nse("SBCL", "24-Dec-2026", "Bonus 2:1"),
     test_breaks._nse("TRENT", "04-Jun-2026", "Bonus 1:2"),
-    # CGCL's two rows, both ex 5 Mar 2024, as a company filing them on separate dates would list them.
+    # CGCL's bonus and split both went ex on 5 Mar 2024; the split is moved to 14 Jun here, as a company
+    # filing them on separate dates would list them.
     test_breaks._nse("CGCL", "05-Mar-2024", "Bonus 1:1"),
     test_breaks._nse("CGCL", "14-Jun-2024", "Face Value Split (Sub-Division) - From Rs 2/- Per Share To Re 1/- Per Share"),
 ]
@@ -80,9 +81,9 @@ TODAY = "2026-12-30"
 
 
 @contextlib.contextmanager
-def market(until=TODAY, nse_gap=None, today=TODAY):
+def market(until=TODAY, nse_gap=None, today=TODAY, actions=ACTIONS):
     """Yahoo and NSE as read above, on the day `today`."""
-    with test_breaks.market(until=until, bars=BARS, nse_gap=nse_gap, nse=ACTIONS), \
+    with test_breaks.market(until=until, bars=BARS, nse_gap=nse_gap, nse=actions), \
          mock.patch.object(levels, "india_today", return_value=today), \
          mock.patch.object(alerts, "_india_today", return_value=today):
         yield
@@ -231,6 +232,13 @@ def test_levels_written_between_an_early_step_and_the_ex_date_are_held():
           (data["metrics"]["stop"], data["metrics"]["target"]) == (None, None), data["metrics"])
     check("before the ex-date, a series already showing the bonus holds the level",
           ahead.held == "Yahoo's prices show Bonus 2:1 (ex 2026-12-24) from 2026-12-15, before the ex-date", ahead)
+    # The same early step with the ex-date moved into January, arrived before the series reaches that year.
+    with market(actions=[test_breaks._nse("SBCL", "05-Jan-2027", "Bonus 2:1")]):
+        later = levels.read("SBCL", "2026-12-18", "2027-01-06", [r[0] for r in BARS["SBCL"]],
+                            prices.history("SBCL")["data"]["breaks"])
+    check("nor is it guessed once an ex-date arrives in a year the series has not reached",
+          later.held == "the level was written after Yahoo's prices moved for Bonus 2:1 (ex 2027-01-05) on "
+                        "2026-12-15 and before the ex-date, so its share terms are unknown", later)
 
 
 def test_without_nses_list_a_crossing_is_shown_and_not_confirmed():

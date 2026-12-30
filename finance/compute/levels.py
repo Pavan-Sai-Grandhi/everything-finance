@@ -158,7 +158,7 @@ def read(symbol, set_on, today, dates=None, found=()):
         step, stepped = steps[0] if steps else ("", factor)
         # From 1 January is Yahoo's late application, made after the ex-date; any other early
         # date may already have been on screen when the level was written.
-        if step and step <= set_on < ex and step != next(d for d in dates if d[:4] == ex[:4]):
+        if step and step <= set_on < ex and step != next((d for d in dates if d[:4] == ex[:4]), None):
             return Reading(held=f"the level was written after Yahoo's prices moved for {name} on {step} "
                                 "and before the ex-date, so its share terms are unknown")
         written = factor if set_on < ex else 1.0
