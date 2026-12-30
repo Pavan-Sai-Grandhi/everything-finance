@@ -53,10 +53,10 @@ def _price_rows(raw, gaps):
 
 def _file_breaks(symbol, raw):
     """Price breaks of a supplied OHLCV file, or None when it has no open to find them by."""
-    candles = sorted(({"date": spine.iso_date(row.get("date")), "open": _positive(row.get("open")),
-                       "close": _positive(row.get("close"))} for row in raw),
-                     key=lambda row: str(row["date"]))
-    candles = [row for row in candles if row["date"] and row["close"]]
+    candles = sorted(({"date": spine.iso_date(row.get("date")),
+                       **{key: _positive(row.get(key)) for key in ("open", "high", "low", "close")}}
+                      for row in raw), key=lambda row: str(row["date"]))
+    candles = [row for row in candles if row["date"] and row["high"] and row["low"] and row["close"]]
     if not all(row["open"] for row in candles):
         return None
 

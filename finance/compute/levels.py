@@ -19,11 +19,6 @@ from zoneinfo import ZoneInfo
 from finance import breaks, spine
 from finance.sources import filings, prices
 
-# A jump this close before an ex-date is Yahoo applying it early; one further back is a move.
-# The earliest seen is nine days.
-EARLY_DAYS = 30
-
-
 def india_today():
     return datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
 
@@ -147,7 +142,7 @@ def read(symbol, set_on, today, dates=None, found=()):
         # A bonus and a split sharing an ex-date move the price by their product, and Yahoo can
         # have restated only one of them.
         candidates = {factor, *(a["factor"] for a in group)}
-        early = (date.fromisoformat(ex) - timedelta(days=EARLY_DAYS)).isoformat()
+        early = (date.fromisoformat(ex) - timedelta(days=breaks.EARLY_DAYS)).isoformat()
         steps, stray = [shared[ex]] if ex in shared else [], []
         for brk in found:
             action = brk["action"]
@@ -176,9 +171,15 @@ def read(symbol, set_on, today, dates=None, found=()):
         step, stepped = steps[0] if steps else ("", factor)
         # From 1 January is Yahoo's late application, made after the ex-date; any other early
         # date may already have been on screen when the level was written.
-        if step and step <= set_on < ex and step != next((d for d in dates if d[:4] == ex[:4]), None):
-            return Reading(held=f"the level was written after Yahoo's prices moved for {name} on {step} "
-                                "and before the ex-date, so its share terms are unknown")
+        if step and set_on < ex and step != next((d for d in dates if d[:4] == ex[:4]), None):
+            if step <= set_on:
+                return Reading(held=f"the level was written after Yahoo's prices moved for {name} on {step} "
+                                    "and before the ex-date, so its share terms are unknown")
+            # A real gap can be the size of a ratio this small, and reading it as Yahoo's step
+            # would compare the bars before it in the wrong terms.
+            if step < ex and abs(1 - stepped) < breaks.RESTATE_GAP:
+                return Reading(held=f"the price jumps on {step}, before the ex-date, by about the ratio of "
+                                    f"{name}: Yahoo applying it early and a real move cannot be told apart")
         written = factor if set_on < ex else 1.0
         if written != 1 or step:
             changes.append((ex, subject, written, step, stepped))

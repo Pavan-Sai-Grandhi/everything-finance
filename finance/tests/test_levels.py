@@ -36,23 +36,7 @@ BARS = {
         ('2026-12-07', 919.0, 964.0, 917.0, 963.05, 963.049988, 11016014),
     ],
     # Bonus 2:1, ex 24 Dec 2026, applied from 15 Dec: nine days early.
-    "SBCL": [
-        ('2026-12-08', 1243.0, 1254.9, 1203.6, 1242.8, 1242.800049, 191870),
-        ('2026-12-09', 1249.2, 1265.0, 1210.0, 1253.7, 1253.699951, 256858),
-        ('2026-12-10', 1265.7, 1283.0, 1240.0, 1258.9, 1258.900024, 172696),
-        ('2026-12-11', 1250.0, 1270.0, 1224.1, 1263.2, 1263.199951, 109704),
-        ('2026-12-14', 1269.4, 1274.9, 1208.6, 1219.0, 1219.0, 175900),
-        ('2026-12-15', 404.0, 406.3, 386.87, 390.2, 390.200012, 781512),
-        ('2026-12-16', 388.33, 398.93, 388.0, 390.43, 390.433319, 262302),
-        ('2026-12-17', 396.0, 400.9, 379.0, 396.1, 396.100006, 526077),
-        ('2026-12-18', 399.67, 423.0, 398.1, 419.97, 419.966675, 853260),
-        ('2026-12-21', 424.53, 425.6, 378.0, 378.0, 378.0, 1465410),
-        ('2026-12-22', 364.0, 379.73, 351.9, 376.23, 376.233337, 1947213),
-        ('2026-12-23', 375.53, 398.77, 357.53, 388.47, 388.466675, 959133),
-        ('2026-12-24', 388.6, 404.5, 381.4, 385.4, 385.399994, 493262),
-        ('2026-12-28', 373.1, 398.6, 372.0, 392.7, 392.700012, 460739),
-        ('2026-12-29', 380.5, 421.5, 370.8, 409.2, 409.200012, 1065914),
-    ],
+    "SBCL": test_breaks.YAHOO["SBCL"],
     # Bonus 1:2, ex 4 Jun 2026, applied from 1 Jan 2026.
     "TRENT": test_breaks.YAHOO["TRENT"] + [
         ('2026-06-02', 2703.6, 2830.2, 2703.6, 2806.93, 2802.791748, 1130323),
@@ -65,6 +49,8 @@ BARS = {
         ('2024-06-14', 214.55, 226.9, 213.01, 224.2, 223.63916, 679031),
         ('2024-06-18', 229.0, 234.0, 220.35, 222.58, 222.023224, 764646),
     ],
+    # TMPV's quiet sessions with a 1:10 bonus laid over them, applied from 8 Sep 2025.
+    "TMPV": test_breaks._early(test_breaks.TMPV_EARLIER, "2025-09-08", 10 / 11),
 }
 # Rows of NSE's corporate-action answer.
 ACTIONS = [
@@ -75,6 +61,7 @@ ACTIONS = [
     # filing them on separate dates would list them.
     test_breaks._nse("CGCL", "05-Mar-2024", "Bonus 1:1"),
     test_breaks._nse("CGCL", "14-Jun-2024", "Face Value Split (Sub-Division) - From Rs 2/- Per Share To Re 1/- Per Share"),
+    test_breaks._nse("TMPV", "16-Sep-2025", "Bonus 1:10"),
 ]
 # The day the bars were read; levels are compared as of this day.
 TODAY = "2026-12-30"
@@ -239,6 +226,31 @@ def test_levels_written_between_an_early_step_and_the_ex_date_are_held():
     check("nor is it guessed once an ex-date arrives in a year the series has not reached",
           later.held == "the level was written after Yahoo's prices moved for Bonus 2:1 (ex 2027-01-05) on "
                         "2026-12-15 and before the ex-date, so its share terms are unknown", later)
+
+
+def test_an_early_jump_too_small_to_tell_from_a_move_holds_the_level():
+    # The bars from 8 Sep open 9% lower: a stop of 720 written before would read as hit on them.
+    before = _trade("TMPV", "2025-08-29", "2025-08-29", fill=735, stop=720, target=900)
+    after = _trade("TMPV", "2025-08-29", "2025-08-29", fill=735, stop=600, target=800,
+                   extra=", set_on: 2025-09-17")
+    with market():
+        held, rewritten = trade_check.check(before)["data"], trade_check.check(after)["data"]
+    check("the trade is reviewed, not exited", held["verdict"] == "REVIEW"
+          and "cannot be told apart" in held["reasons"][-1]
+          and (held["metrics"]["stop"], held["metrics"]["target"]) == (None, None), held)
+    check("a level written after the ex-date is compared", rewritten["verdict"] == "HOLD"
+          and (rewritten["metrics"]["stop"], rewritten["metrics"]["target"]) == (600.0, 800.0), rewritten)
+
+
+def test_a_price_file_reads_an_early_bonus_like_the_source():
+    trade = _trade("SBCL", "2026-12-09", "2026-12-10", fill=1260, stop=1050, target=1500)
+    with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as stream:
+        stream.write("date,open,high,low,close\n")
+        stream.writelines(f"{d},{o},{h},{low},{c}\n" for d, o, h, low, c, _, _ in BARS["SBCL"])
+    with market():
+        data = trade_check.check(trade, ohlcv=stream.name)["data"]
+    check("the file's step is the bonus, not a stop-hit", data["verdict"] == "HOLD"
+          and (data["metrics"]["stop"], data["metrics"]["entry"]) == (350.0, 420.0), data)
 
 
 def test_without_nses_list_a_crossing_is_shown_and_not_confirmed():
