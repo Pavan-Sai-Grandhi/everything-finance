@@ -436,9 +436,9 @@ _actions_lock = threading.Lock()
 _actions_memo = None
 
 
-def _fetch_price_actions(fresh):
+def _fetch_price_actions():
     cache = os.path.join(paths.cache_dir("filings"), "price_actions.json")
-    cached = spine.read_cache(cache, fresh)
+    cached = spine.read_cache(cache, False)
     if cached and cached.get("ok") is True and isinstance(cached["data"].get("actions"), dict):
         return cached["data"]["actions"], None
     url = _CA_URL + "?" + urlencode({"index": "equities", "from_date": _ACTIONS_FROM,
@@ -463,16 +463,16 @@ def _fetch_price_actions(fresh):
     return actions, None
 
 
-def price_actions(fresh=False):
+def price_actions():
     """-> ({symbol: [{ex_date, factor, subject}]}, gap): every NSE bonus, split, demerger and
     scheme ex-date, fetched once a day. A failure is kept for a few minutes, so an unreachable
     NSE does not stall each symbol of a scan."""
     global _actions_memo
     with _actions_lock:
         context = (date.today(), paths.root())
-        if (fresh or _actions_memo is None or _actions_memo[0] != context
+        if (_actions_memo is None or _actions_memo[0] != context
                 or _actions_memo[2] and time.monotonic() - _actions_memo[3] > _ACTIONS_RETRY_S):
-            actions, gap = _fetch_price_actions(fresh)
+            actions, gap = _fetch_price_actions()
             _actions_memo = (context, actions, gap, time.monotonic())
         return _actions_memo[1], _actions_memo[2]
 

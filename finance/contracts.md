@@ -145,7 +145,7 @@ Backtesting.py wiring (fill timing, cost, stop/target precedence, time-stop) in 
 ### `finance/sources/filings.py` — exchange-filing fetch + materiality
 Consumers: `get_filings` / `get_shareholding` / `get_corporate_actions`, read by `filings-watch`,
 `daily-brief`, `news-scan`; `results_dates` by `compute/spec_inputs.py` (`inputs.events: nse_results`).
-`price_actions(fresh=False)` → `({symbol: [{ex_date, factor, subject}]}, gap)` is every NSE bonus, split,
+`price_actions()` → `({symbol: [{ex_date, factor, subject}]}, gap)` is every NSE bonus, split,
 demerger and scheme ex-date from one market-wide request, cached for the day; `factor` is the share of the old
 price a bonus or split leaves and null for a demerger or scheme. `breaks.py` reads it.
 `results_dates(symbol, years, fresh=False)` → envelope `data:{symbol, years, events:[IST timestamp…]}` from the
