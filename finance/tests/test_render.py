@@ -87,9 +87,9 @@ def test_stacked_bar_segments_and_legend():
              {"label": "MID", "pct": 8.1, "color": "#6E90B4"},
              {"label": "LARGE", "pct": 0.3, "color": "#D8D2C6"}]
     html = charts.stacked_bar(items)
-    check("widest segment carries an inline label", "SMALL 84.8%" in html)
-    check("a sub-threshold segment omits its inline label", html.count("LARGE 0.3%") == 0)
-    check("every segment is named in the legend", "LARGE · 0.3%" in html)
+    check("no segment carries an inline label", "SMALL 84.8%" not in html and "LARGE 0.3%" not in html)
+    check("every segment is named in the legend", all(f"{l} · {p}%" in html for l, p in
+                                                      (("SMALL", "84.8"), ("MID", "8.1"), ("LARGE", "0.3"))))
     total = 84.8 + 8.1 + 0.3
     check("partial coverage preserves absolute percentage width", "width:84.800%" in html)
     check("unclassified remainder remains visible", "Unclassified · 6.8%" in html)
