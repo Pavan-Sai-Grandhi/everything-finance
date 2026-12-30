@@ -221,11 +221,14 @@ The unadjusted series is the source's and restates nothing.
 `corporate_actions` lists every NSE bonus, split, consolidation, demerger, scheme, rights issue, special
 dividend, merger and buyback within the candles, `kind` one of `bonus_or_split`, `demerger_or_scheme`, `rights`,
 `special_dividend`, `merger`, `buyback`, and `treatment` one of:
-- `restated` — the earlier bars are restated for it;
+- `restated` — the earlier bars are restated for it: by its own ratio, or by the estimate of a demerger or scheme
+  on the same session;
 - `break` — the session is in `breaks`;
-- `source` — nothing to do: the source's prices already carry it (no jump at a split or demerger, or a special
-  dividend in Yahoo's adjustment);
-- `flagged` — neither restated nor cut, and named in a gap with the reason;
+- `source` — nothing to do: the source's prices already carry it. A demerger or scheme: the open is within 0.05%
+  of the previous close. A bonus or split: it is within 5%, and nearer the previous close than the ratio. A
+  special dividend: it is within 5% on a session where Yahoo's dividend adjustment steps;
+- `flagged` — neither restated nor cut, and named in a gap with the reason. A special dividend flagged although
+  Yahoo's dividend adjustment steps on its session carries that session's `gap_pct`;
 - `none` — a buyback, which adjusts no price.
 
 Only NSE stocks are checked. With NSE unreachable the last saved list is used and the gap dates it: actions

@@ -459,7 +459,7 @@ _ACTIONS_RETRY_S = 300
 _ANY_AGE_DAYS = 36500
 # Shares, and InvIT, REIT and depository receipt units. A bond filed under the same symbol is
 # no event of the share price.
-_SHARE_SERIES = ("", "EQ", "BE", "BZ", "SM", "ST", "IV", "RR", "DR")
+_SHARE_SERIES = ("", "EQ", "BE", "BZ", "SM", "ST", "SZ", "IV", "ID", "RR", "RT", "DR")
 _actions_lock = threading.Lock()
 _actions_memo = None
 

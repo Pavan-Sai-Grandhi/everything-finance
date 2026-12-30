@@ -82,7 +82,8 @@ def find(candles, actions, others, adjusted=False, dividends=()):
     session stays cut, `since` is the unexplained jump that factor reaches back to, None for the
     whole series. `volume_divisor` is the change in share count: 1 for a demerger alone, None
     when a bonus or split of that date cannot be told apart from it.
-    `listed` is {ex_date, kind, subject, treatment} for every action within the candles.
+    `listed` is {ex_date, kind, subject, treatment} for every action within the candles, with
+    `gap_pct` on a flagged special dividend whose session the source's adjustment steps on.
     """
     if len(candles) < 2:
         return [], [], []
@@ -126,7 +127,7 @@ def find(candles, actions, others, adjusted=False, dividends=()):
             if not days & mixed:
                 ratios[first] = ratio, days
     # A rights issue, and a special dividend the source did not adjust for, take value out of the
-    # price by an amount NSE's subject does not give.
+    # price. No amount is read from the subject, so a fall this size can only be cut.
     for other in others:
         on_day = _first_session(dates, other["ex_date"])
         if on_day and moves[on_day] < -DEMERGER_GAP and (
@@ -164,8 +165,21 @@ def find(candles, actions, others, adjusted=False, dividends=()):
                                      dividends if adjusted else ())
 
 
+def _in_source(kind, action, day, move, dividends):
+    """Whether the open on an action's session shows the source's prices already carry it."""
+    if kind == "demerger_or_scheme":
+        return abs(move) < FLAT_GAP
+    if abs(move) > DEMERGER_GAP:
+        return False
+    if kind == "bonus_or_split":
+        # A ratio too small to match as a jump can still be what the open shows.
+        return abs(move) < abs((1 + move) / action["factor"] - 1)
+    return kind == "special_dividend" and day in dividends
+
+
 def _listed(dates, moves, actions, others, handled, restated, breaks, dividends):
     """Every action within the dates, or behind a jump within them, with its treatment."""
+    estimated = {row["date"] for row in restated if row["estimate"]}
     restated = {row["date"] for row in restated}
     cut = {row["date"] for row in breaks}
     out = []
@@ -177,20 +191,21 @@ def _listed(dates, moves, actions, others, handled, restated, breaks, dividends)
                 continue
             i = _first_session(dates, action["ex_date"])
         day = dates[i] if i else None
-        if day in restated:
+        # A ratio restates its own bonus or split only; an estimate prices all that happened that day.
+        if day in (restated if kind == "bonus_or_split" else estimated):
             treatment = "restated"
         elif day in cut:
             treatment = "break"
         elif kind == "buyback":
             treatment = "none"
-        elif day and (kind == "bonus_or_split" and abs(moves[i]) <= DEMERGER_GAP
-                      or kind == "demerger_or_scheme" and abs(moves[i]) < FLAT_GAP
-                      or kind == "special_dividend" and day in dividends):
+        elif day and _in_source(kind, action, day, moves[i], dividends):
             treatment = "source"
         else:
             treatment = "flagged"
-        out.append({"ex_date": action["ex_date"], "kind": kind, "subject": action["subject"],
-                    "treatment": treatment})
+        row = {"ex_date": action["ex_date"], "kind": kind, "subject": action["subject"], "treatment": treatment}
+        if treatment == "flagged" and kind == "special_dividend" and day in dividends:
+            row["gap_pct"] = round(100 * moves[i], 1)
+        out.append(row)
     return sorted(out, key=lambda row: row["ex_date"])
 
 
@@ -231,7 +246,8 @@ def describe_restated(found):
         return (f"prices before {found['date']}{back} are restated by {found['factor']:.4g} and volume "
                 f"divided by it, {action}; {jump}")
     if found["volume_divisor"] is None:
-        volume = "; earlier volume is not adjusted for the bonus or split of that date"
+        volume = ("; earlier volume is left as Yahoo gives it, and whether that reflects the bonus or split of "
+                  "that date is not verified")
     elif found["volume_divisor"] != 1:
         volume = f"; earlier volume is divided by {found['volume_divisor']:.4g}"
     else:
@@ -242,14 +258,21 @@ def describe_restated(found):
 
 def describe_flagged(entry, adjusted):
     """The labelled gap for a listed action that is neither restated nor cut."""
+    if "gap_pct" in entry:
+        dividend = (f"Yahoo's dividend adjustment steps there but the price still opens "
+                    f"{abs(entry['gap_pct']):.1f}% from the previous close, so whether it covers this one is not "
+                    "verified")
+    elif adjusted:
+        dividend = "Yahoo's dividend adjustment does not show it, so earlier prices are not adjusted for it"
+    else:
+        dividend = "the unadjusted series is not adjusted for dividends"
     why = {
         "rights": "rights issue, not restated here; whether Yahoo's prices account for it is not verified",
-        "special_dividend": ("Yahoo's dividend adjustment does not show it, so earlier prices are not adjusted "
-                             "for it" if adjusted else "the unadjusted series is not adjusted for dividends"),
+        "special_dividend": dividend,
         "merger": "a merger or amalgamation states no price factor",
         "demerger_or_scheme": ("no session within a week of its ex-date gives a factor" if adjusted
                                else "the unadjusted series is not restated"),
-        "bonus_or_split": "no price jump there matches its ratio",
+        "bonus_or_split": "its ex-date price does not show that Yahoo's prices account for it",
     }[entry["kind"]]
     return f"corporate action not adjusted (NSE: {entry['subject']}, ex {entry['ex_date']}): {why}"
 

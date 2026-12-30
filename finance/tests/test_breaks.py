@@ -244,6 +244,16 @@ ACTION_BARS = {
         ('2026-09-04', 511.0, 517.5, 499.6, 501.45, 501.450012, 1030188),
         ('2026-09-07', 490.0, 494.0, 462.9, 482.05, 482.049988, 1455155),
     ],
+    # Special dividend of Rs 10, ex 18 Feb 2025, in Yahoo's adjustment, on a day the shares still
+    # opened 12% lower.
+    "HONDAPOWER": [
+        ('2025-02-13', 2275.0, 2330.45, 2250.0, 2261.4, 2137.307861, 3572),
+        ('2025-02-14', 2292.2, 2292.2, 2129.95, 2172.95, 2053.711426, 6619),
+        ('2025-02-17', 2183.85, 2219.95, 2101.0, 2177.15, 2057.681152, 8099),
+        ('2025-02-18', 1900.0, 2148.0, 1900.0, 2090.9, 1985.282715, 8220),
+        ('2025-02-19', 2060.1, 2170.0, 2028.2, 2110.8, 2004.177734, 5774),
+        ('2025-02-20', 2146.0, 2189.9, 2106.9, 2159.95, 2050.844971, 5819),
+    ],
     # Special dividend of Rs 3, ex 13 Nov 2025, which Yahoo does not record.
     "KRITINUT": [
         ('2025-11-11', 87.6, 89.0, 86.55, 87.08, 87.080002, 92216),
@@ -301,6 +311,7 @@ NSE = [
     _nse("ADANIENT", "17-Nov-2025", "Rights 3:25 @ Premium Rs 1799/-"),
     _nse("FMGOETZE", "04-Sep-2026", "Interim Dividend - Rs 7.50 Per Share & Special Dividend Rs 86.50 Per Share"),
     _nse("KRITINUT", "13-Nov-2025", "Special Dividend - Rs 3 Per Share"),
+    _nse("HONDAPOWER", "18-Feb-2025", "Special Dividend - Rs 10 Per Share"),
     _nse("VERTOZ", "25-Jun-2025", "Consolidation Of Equity Shares From Re 1 Per Share To Rs 10 Per Share"),
     _nse("TCS", "24-Nov-2023", "Buy Back"),
     _nse("IFGLEXPOR", "14-Sep-2017", " Scheme Of Amalgamation"),
@@ -537,6 +548,80 @@ def test_a_special_dividend_the_source_missed_is_cut():
     check("a fall that size on its ex-date is not carried across",
           _listed(env) == [("special_dividend", "break")] and _days(env) == ["2026-09-04"]
           and env["data"]["breaks"][0]["gap_pct"] == -16.7, (env["data"]["breaks"], env["gaps"]))
+
+
+def _from(bars, day, factor):
+    """`bars` with every session before `day` on the old share basis, the shape Yahoo leaves an
+    unadjusted bonus in."""
+    return [(d, *(round(price * factor, 6) for price in values[:-1]), values[-1]) if d < day else (d, *values)
+            for d, *values in bars]
+
+
+def test_a_bonus_is_in_the_source_only_when_the_open_shows_it():
+    # "Adjust or flag each": INFINITE's 1:26 bonus subject over TMPV's readings, a ratio too small
+    # to match as a jump.
+    nse = [_nse("TMPV", "10-Sep-2025", "Bonus 1:26")]
+    with market(bars={"TMPV": TMPV_EARLIER}, nse=nse):
+        carried = prices.history("TMPV", adjusted=True)
+    with market(bars={"TMPV": _from(TMPV_EARLIER, "2025-09-10", 27 / 26)}, nse=nse):
+        missed = prices.history("TMPV", adjusted=True)
+    check("a flat open shows the source's prices carry it", _listed(carried) == [("bonus_or_split", "source")]
+          and carried["gaps"] == [], carried["gaps"])
+    check("an open nearer the ratio than the close before it is flagged",
+          _listed(missed) == [("bonus_or_split", "flagged")] and missed["gaps"] == [
+              "corporate action not adjusted (NSE: Bonus 1:26, ex 2025-09-10): its ex-date price does not show that "
+              "Yahoo's prices account for it"], missed["gaps"])
+
+
+def test_a_dividend_step_does_not_vouch_for_a_special_dividend_left_in_the_price():
+    # "Adjust or flag each": Yahoo's step on the date can be another dividend's, so the price has to show it.
+    with market(bars=ACTION_BARS):
+        env = prices.history("HONDAPOWER", adjusted=True)
+    # 1900 * 1985.28 / 2090.90, the adjusted open, over the 2057.68 adjusted close before it.
+    check("it is flagged with the fall left there, and nothing is cut",
+          _listed(env) == [("special_dividend", "flagged")] and env["data"]["breaks"] == []
+          and env["data"]["corporate_actions"][0]["gap_pct"] == -12.3 and env["gaps"] == [
+              "corporate action not adjusted (NSE: Special Dividend - Rs 10 Per Share, ex 2025-02-18): Yahoo's "
+              "dividend adjustment steps there but the price still opens 12.3% from the previous close, so whether "
+              "it covers this one is not verified"], env["gaps"])
+
+
+def test_a_bonus_ratio_restates_nothing_else_filed_that_day():
+    # "Adjust or flag each": NSE's subjects for two dates that carried both, over TMPV's readings.
+    for subject, ratio, kind in (
+            ("Bonus 1:2/Rights 1:1", 3 / 2, "rights"),
+            ("Final Dividend Rs.7.50 Per Share And Special Dividend Rs.7.50 Per Share/Bonus 1:1 (Purpose Revised)",
+             2, "special_dividend")):
+        with market(bars={"TMPV": _from(TMPV_EARLIER, "2025-09-10", ratio)},
+                    nse=[_nse("TMPV", "10-Sep-2025", subject)]):
+            env = prices.history("TMPV", adjusted=True)
+        check(f"the bonus is restated and the {kind} beside it flagged",
+              _listed(env) == [("bonus_or_split", "restated"), (kind, "flagged")], (_listed(env), env["gaps"]))
+
+
+def test_a_demerger_beside_a_bonus_claims_nothing_about_the_volume():
+    # A gap says only what was checked: the two subjects NSE filed for one date, over TMPV's demerger,
+    # whose open matches no 1:2 bonus.
+    with market(nse=[_nse("TMPV", "14-Oct-2025", "Demerger"), _nse("TMPV", "14-Oct-2025", "Bonus 1:2")]):
+        env = prices.history("TMPV", adjusted=True)
+    check("volume is left as the source gives it", _bar(env, "2025-10-13")["volume"] == 33288645
+          and env["data"]["restated"][0]["volume_divisor"] is None, env["data"]["restated"])
+    check("the gap says whether it reflects the bonus is not verified", env["gaps"] == [
+        "prices before 2025-10-14 are restated by 0.6054, an estimate from the ex-date opening price that includes "
+        "that day's market move, for NSE: Demerger; Bonus 1:2, ex 2025-10-14; Yahoo's bars jump 39.5% there; "
+        "earlier volume is left as Yahoo gives it, and whether that reflects the bonus or split of that date is not "
+        "verified"], env["gaps"])
+
+
+def test_every_share_and_unit_series_is_read():
+    # Shares, SME shares and InvIT and REIT units by NSE's legend of series. NSE files no action under
+    # some of the codes today, so one bonus row is filed under each.
+    codes = ("EQ", "BE", "BZ", "SM", "ST", "SZ", "IV", "ID", "RR", "RT")
+    with market(nse=[{**_nse("CONCOR", f"{n:02d}-Jul-2025", "Bonus 1:4"), "series": code}
+                     for n, code in enumerate(codes, 1)]):
+        listed, _ = filings.price_actions()
+    read = [codes[int(row["ex_date"][-2:]) - 1] for row in listed.get("CONCOR", [])]
+    check("no series of a share or unit is dropped", read == list(codes), read)
 
 
 def test_the_saved_list_serves_when_nse_is_unreachable():
