@@ -56,3 +56,14 @@
 {%- if tone == 'muted' -%}{%- set fg = 'var(--ink3)' -%}{%- set bg = '#EFEDE7' -%}{%- endif -%}
 <span style="font-family:var(--mono);font-size:24px;font-weight:600;background:{{ bg }};color:{{ fg }};padding:8px 16px;">{{ text }}</span>
 {%- endmacro -%}
+
+{#- The sources list on each deck's last slide. Its rows share both columns (subgrid): the name
+    column fits the longest name, wrapping past 300px where the name can break, so no name
+    reaches its description. -#}
+{%- macro source_list(sources) -%}
+<div data-label-column style="display:grid;grid-template-columns:fit-content(300px) 1fr;column-gap:24px;background:var(--card);border:1px solid var(--rule);">
+  {% for s in sources %}
+  <div style="display:grid;grid-column:1/-1;grid-template-columns:subgrid;padding:18px 26px;{% if not loop.last %}border-bottom:1px solid var(--rule);{% endif %}"><span style="font-family:var(--mono);font-size:24px;color:var(--ink3);">{{ s.name }}</span><span style="font-size:24px;">{{ s.detail }}</span></div>
+  {% endfor %}
+</div>
+{%- endmacro -%}
