@@ -32,7 +32,7 @@ hooks/hook.sh  hooks/hooks.json       one launcher: session | subagent | stop
 bin/                                  finance-mcp.sh (server launcher), ensure-mcp.py, load-env.sh,
                                       mcp-bridge.sh + broker-login.py (broker OAuth), test.sh
 finance/
-  transport spine paths deps caps breaks     the shared core
+  transport spine paths deps caps breaks  the shared core
   sources/                            one module per data domain
   compute/                            every calculation
   report/                             deck rendering, bundle publication, Telegram, the hook entry point

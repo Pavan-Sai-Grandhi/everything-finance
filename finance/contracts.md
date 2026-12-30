@@ -94,7 +94,8 @@ cached dated with the stale-cache fallback the symbol lists use. `test_universe.
 `state/baskets/<name>.yml`, at least `MIN_MEMBERS`), `industry:<NSE industry>` (its Nifty 500 constituents) or
 any exchange symbol (to `prices.history_df`). `build(members, period)` is the equal-weight index, rebalanced
 daily from members' adjusted close-to-close changes, base 100, leaving a member's move into a price break out
-of that session; a session with fewer than `MIN_MEMBERS` priced members is left out; volume is traded value. No cap weighting: no source serves dated share counts. Consumers:
+of that session; a session with fewer than `MIN_MEMBERS` priced members is left out; volume is traded value. No
+cap weighting: no source serves dated share counts. Consumers:
 `spec_inputs.default_series_loader`, `technicals.report`, `sector_scan`. `test_basket.py`.
 
 ### `finance/compute/rotation.py` — the ranked rotation book
@@ -612,8 +613,8 @@ Decision prices come from `prices.history` or a supplied OHLCV file. `data.as_of
 checked against the stop, so a breach followed by a recovery still exits, and the reason names the breaching
 session. On the fill day, or with no fill date, only the close is used. Plan levels are compared with
 unadjusted bars; moving-average conditions use adjusted bars from the newest price break on and go to
-`manual_review` if those do not end on the decision bar. The skill raises time-stop alerts as revalidation reminders and does not convert sessions to
-calendar dates.
+`manual_review` if those do not end on the decision bar. The skill raises time-stop alerts as revalidation
+reminders and does not convert sessions to calendar dates.
 
 ## Artifact: document cache
 **Producer:** `get_documents` (on `sources/documents.py`) → one `.txt` per document under
