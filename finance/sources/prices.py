@@ -6,8 +6,8 @@ gap beyond tolerance — the live≡backtest guard rail.
 
 This module fetches OHLCV and price fields ONLY. Every indicator value is `ta.py`'s job, so
 a screen and its backtest cannot disagree about what an indicator means. Its one judgement is
-`breaks.py`'s: which sessions of a stock are not comparable with the one before, and which of
-those a bonus or split ratio restates.
+`breaks.py`'s: which sessions of a stock are not comparable with the one before, which of those
+are restated, and what was done about each NSE corporate action.
 
 Returns the shared data-spine envelope (finance/contracts.md).
 
@@ -193,6 +193,27 @@ def screen(filters, columns=None, limit=50):
 _FACTOR_NOISE = 5e-6
 
 
+def _flat(df):
+    """`df` with the MultiIndex columns yfinance returns for a single-ticker download flattened."""
+    cols = getattr(df, "columns", None)
+    if cols is not None and getattr(cols, "nlevels", 1) > 1:
+        df = df.copy()
+        df.columns = [c[0] for c in cols]
+    return df
+
+
+def _dividend_steps(df):
+    """-> (factor, stepped): Adj Close / Close per session, and whether a dividend moved it."""
+    factor = df["Adj Close"] / df["Close"]
+    return factor, (factor / factor.ffill().shift(1) - 1).abs() > _FACTOR_NOISE
+
+
+def _dividend_dates(df):
+    """The ex-dates the source's dividend adjustment carries."""
+    df = _flat(df)
+    return [idx.date().isoformat() for idx in df.index[_dividend_steps(df)[1].to_numpy()]]
+
+
 def _dividend_adjusted(df):
     """Unadjusted yfinance OHLC scaled to its dividend-adjusted close.
 
@@ -200,22 +221,18 @@ def _dividend_adjusted(df):
     dividends and a close equal to an earlier high lands above or below it. The factor is
     held at its median between dividends, so equal prices stay equal.
     """
-    factor = df["Adj Close"] / df["Close"]
-    step = (factor / factor.ffill().shift(1) - 1).abs()
-    held = factor.groupby((step > _FACTOR_NOISE).cumsum().to_numpy()).transform("median")
+    factor, stepped = _dividend_steps(df)
+    held = factor.groupby(stepped.cumsum().to_numpy()).transform("median")
     prices = df[["Open", "High", "Low", "Close"]].mul(held.where(factor.notna()), axis=0)
     return prices.assign(Volume=df["Volume"])
 
 
 def _df_to_candles(df, adjusted=False):
     """An unadjusted yfinance OHLCV frame -> a list of candle dicts, dividend-adjusted on
-    request. Flattens the MultiIndex columns yfinance returns for a single-ticker download."""
+    request."""
     if df is None or len(df) == 0:
         return []
-    cols = getattr(df, "columns", None)
-    if cols is not None and getattr(cols, "nlevels", 1) > 1:
-        df = df.copy()
-        df.columns = [c[0] for c in cols]
+    df = _flat(df)
     if adjusted:
         df = _dividend_adjusted(df)
     out = []
@@ -277,40 +294,45 @@ def yf_ticker(sym):
 
 
 def _apply_breaks(env, sym):
-    """Restate an adjusted series across the bonuses and splits Yahoo left out, and name each
-    session still not comparable with the one before.
+    """Restate an adjusted series across what Yahoo left out, name each session still not
+    comparable with the one before, and list NSE's corporate actions within the series.
 
     Applied after the cache, which holds the source's bars only, so an action NSE lists later
     still reaches them."""
-    found, calendar_gap = [], None
-    if yf_ticker(sym) == f"{sym}.NS":
-        def actions():
-            listed, gap = filings.price_actions()
-            return listed.get(sym, []), gap
-        found, calendar_gap = breaks.find(env["data"]["candles"], actions)
-    # The unadjusted series is what stored rupee levels are read against, so it stays the source's.
-    restated = [row for row in found if row["factor"]] if env["data"]["adjusted"] else []
-    kept = [row for row in found if row not in restated]
+    data = env["data"]
+    restated, kept, actions, calendar_gap = [], [], [], None
+    if yf_ticker(sym) == f"{sym}.NS" and data["candles"]:
+        listed, calendar_gap = filings.price_actions()
+        others, _ = filings.other_actions()
+        restated, kept, actions = breaks.find(data["candles"], listed.get(sym, []), others.get(sym, []),
+                                              data["adjusted"], data.get("dividend_dates", ()))
+        if calendar_gap and listed:
+            env["gaps"].append(f"NSE corporate actions unavailable ({calendar_gap}): that list is used, so "
+                               "actions filed after its date are not checked")
+        elif calendar_gap:
+            env["gaps"].append(
+                f"NSE corporate actions unavailable ({calendar_gap}): demergers, bonuses and splits that "
+                f"move the price {breaks.MAX_GAP:.0%} or less are not checked, no demerger, bonus or split "
+                "is restated and no other corporate action is listed")
     if restated:
-        env["data"]["candles"] = breaks.restate(env["data"]["candles"], restated)
-    env["data"]["restated"] = restated
-    env["data"]["breaks"] = [{key: row[key] for key in ("date", "gap_pct", "action")} for row in kept]
-    if calendar_gap:
-        env["gaps"].append(f"NSE corporate actions unavailable ({calendar_gap}): demergers, bonuses and "
-                           f"splits that move the price {breaks.MAX_GAP:.0%} or less are not checked, "
-                           "and no bonus or split is restated")
+        data["candles"] = breaks.restate(data["candles"], restated)
+    data["restated"] = restated
+    data["breaks"] = [{key: row[key] for key in ("date", "gap_pct", "action")} for row in kept]
+    data["corporate_actions"] = actions
     env["gaps"].extend(breaks.describe_restated(row) for row in restated)
     env["gaps"].extend(breaks.describe(row, calendar_gap) for row in kept)
+    env["gaps"].extend(breaks.describe_flagged(row, data["adjusted"])
+                       for row in actions if row["treatment"] == "flagged")
     return env
 
 
 def history(symbol, period="1y", fresh=False, adjusted=False):
     """EOD OHLCV history via yfinance — the backtest/reconcile truth.
 
-    `adjusted` toggles dividend adjustment and the restatement of bonuses and splits Yahoo left
-    out of earlier bars (`breaks.py`). Reconcile and stored rupee levels want the unadjusted
-    series (default), as Yahoo gives it; warmup callers want `adjusted=True` to share the
-    backtest's series."""
+    `adjusted` toggles dividend adjustment and the restatement of demergers, bonuses and splits
+    Yahoo left out of earlier bars (`breaks.py`). Reconcile and stored rupee levels want the
+    unadjusted series (default), as Yahoo gives it; warmup callers want `adjusted=True` to share
+    the backtest's series."""
     sym = _norm(symbol)
     yf_t = yf_ticker(sym)
     cache_file = _cache_path("history", sym, period, adjusted)
@@ -346,6 +368,8 @@ def history(symbol, period="1y", fresh=False, adjusted=False):
             "bars": len(candles), "candles": candles,
             "as_of": candles[-1]["date"] if candles else None,
             "bars_dropped_invalid": dropped}
+    if adjusted and candles:
+        data["dividend_dates"] = _dividend_dates(df)
     if candles and candles[-1]["date"] == date.today().isoformat():
         gaps.append("yfinance: latest daily bar is dated today; session completion is not verified")
     if not candles:

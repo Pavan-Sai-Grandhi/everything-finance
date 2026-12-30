@@ -58,9 +58,10 @@ finance/
   on it, so they cannot disagree about what a strategy means.
 - **`caps.py`** is the one definition of the SEBI cap tiers: a market-cap rank, never a ₹ band.
 - **`breaks.py`** is the one definition of a price break, a session not comparable with the close
-  before it. Where an NSE bonus or split ratio accounts for the jump it restates the adjusted
-  series instead. Indicators, signals, both backtests, basket indices, close series and the trade
-  check's averages cut at the breaks left; stored stop, target and alert levels do not.
+  before it. Where an NSE bonus or split ratio accounts for the jump, or a demerger or scheme
+  falls there, it restates the adjusted series instead. Indicators, signals, both backtests, basket
+  indices, close series and the trade check's averages cut at the breaks left; stored stop, target
+  and alert levels do not.
 - **`compute/levels.py`** is the one definition of reading a stored level or fill across an NSE
   bonus or split: restated in each bar's share terms, or held when those cannot be told.
 - **`paths.py`** is the single artifact-path authority; never hardcode an artifact path.

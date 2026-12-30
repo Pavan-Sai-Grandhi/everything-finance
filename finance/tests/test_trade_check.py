@@ -8,8 +8,10 @@ from finance.compute import trade_check
 from finance.sources import filings
 from finance.tests.harness import check, summary
 
-# Offline: NSE lists no bonus or split for the names used here. test_levels.py owns those cases.
+# Offline: NSE lists no corporate action for the names used here. test_levels.py owns the bonus and
+# split cases.
 filings.price_actions = lambda: ({}, None)
+filings.other_actions = lambda: ({}, None)
 
 D = tempfile.mkdtemp()
 
