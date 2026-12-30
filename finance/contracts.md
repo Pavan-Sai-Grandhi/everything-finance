@@ -466,7 +466,7 @@ exceed the planned risk.
 backtests. Backtests need a positive integer `years` and a long-only trading spec. A symbol whose history fails
 is skipped with a gap.
 
-A price break splits a symbol's test: indicators restart after it, and a position open into it is marked at the
+A price break splits a per-symbol test: indicators restart after it, and a position open into it is marked at the
 close before it, named in gaps and left out of closed trades. Buy-and-hold counts no move into a break.
 
 ## Artifact: universe
