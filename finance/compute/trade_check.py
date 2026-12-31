@@ -60,11 +60,10 @@ def _file_breaks(symbol, raw):
     if not all(row["open"] for row in candles):
         return None
 
-    def actions():
-        listed, gap = filings.price_actions()
-        return listed.get(spine.norm_symbol(symbol), []), gap
-
-    return breaks.find(candles, actions)[0]
+    symbol = spine.norm_symbol(symbol)
+    listed, _ = filings.price_actions()
+    others, _ = filings.other_actions()
+    return breaks.find(candles, listed.get(symbol, []), others.get(symbol, []))[1]
 
 
 def parse_ma(text):

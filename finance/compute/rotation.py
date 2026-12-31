@@ -26,7 +26,7 @@ CAVEATS = [
     "fills at the next session's open in whole shares; a symbol with no bar that day is not bought, and its sale waits for its next bar",
     "commission per side covers charges and slippage; no tax, no impact cost",
     "no R-multiple: positions carry no stop, so judge the book on return and drawdown against the benchmark",
-    f"a symbol held into a price break (demerger, a bonus or split not restated, or any opening gap over {breaks.MAX_GAP:.0%}, which a real move can make) is sold at the close before it; what the holder received in its place is not modelled",
+    f"a symbol held into a price break (a bonus or split not restated, a rights issue or special dividend Yahoo left in the price, or any opening gap over {breaks.MAX_GAP:.0%}, which a real move can make) is sold at the close before it; what the holder received in its place is not modelled",
 ]
 
 

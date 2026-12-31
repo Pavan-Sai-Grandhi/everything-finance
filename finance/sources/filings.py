@@ -9,8 +9,8 @@ only on BSE is reported as a labelled gap rather than silently absorbed.
 
 Returns the shared data-spine envelope (finance/contracts.md).
 
-Reached through: get_filings, get_shareholding, get_corporate_actions; and `price_actions`
-through every price series `prices.py` reads.
+Reached through: get_filings, get_shareholding, get_corporate_actions; and `price_actions` and
+`other_actions` through every price series `prices.py` reads.
 """
 from __future__ import annotations
 
@@ -406,7 +406,13 @@ _NON_EQUITY = re.compile(r"ncrps|debenture|preference|dvr")
 _SPLIT = re.compile(r"(?:split|sub[- ]?division|consolidation|\bspl(?![.\s-]*div))"
                     r"[^\d]*?r[se]\.?\s*(\d+(?:\.\d+)?)\D*?to\D*?(\d+(?:\.\d+)?)")
 # NSE spells "arrangement" many ways: arrangement, arangement, arngment, arngmnt, arrng.
-_RESTRUCTURE = re.compile(r"demerg|\bar+a?ng|spin[- ]?off|capital reduction")
+_RESTRUCTURE = re.compile(r"de[- ]?merg|\bar+a?ng|spin[- ]?off|capital reduction|reduction of capital")
+_RIGHTS = re.compile(r"\b(?:rights?|rghts?|rgts?|rht?s?|rhgt|rigths?|rigts?)(?![a-z])")
+# NSE's "spl" also means split, so it reads as special only where a dividend word follows it.
+_SPECIAL = re.compile(r"special|spcl|\bspl[\s.-]*(?:int\w*[\s.-]*)?div|\bspl\s*&|\+\s*spl\b"
+                      r"|one[- ]?time|jubilee|centenary|anniversary")
+_MERGER = re.compile(r"amalg|\bmerg")
+_BUYBACK = re.compile(r"buy[- ]?back")
 
 
 def _action_factors(subject):
@@ -429,54 +435,104 @@ def _action_factors(subject):
     return out
 
 
+def _other_kinds(subject, factors):
+    """The corporate actions in a subject that `_action_factors` does not read."""
+    text = " ".join(str(subject).lower().split())
+    kinds = []
+    if _RIGHTS.search(text):
+        kinds.append("rights")
+    if "div" in text and _SPECIAL.search(text):
+        kinds.append("special_dividend")
+    # A merger under a scheme, or one paid as a bonus, is already that entry.
+    if not factors and _MERGER.search(text):
+        kinds.append("merger")
+    if _BUYBACK.search(text):
+        kinds.append("buyback")
+    return kinds
+
+
 # One market-wide request carries every ex-date; NSE's per-symbol answer keeps only the last 20.
 _ACTIONS_FROM = "01-01-1996"
 # Announced ex-dates too: Yahoo can restate a price before the ex-date.
 _ACTIONS_AHEAD = timedelta(days=90)
 _ACTIONS_RETRY_S = 300
+_ANY_AGE_DAYS = 36500
+# Shares, and InvIT, REIT and depository receipt units. A bond filed under the same symbol is
+# no event of the share price.
+_SHARE_SERIES = ("", "EQ", "BE", "BZ", "SM", "ST", "SZ", "IV", "ID", "RR", "RT", "DR")
 _actions_lock = threading.Lock()
 _actions_memo = None
 
 
+def _saved_actions(cache, max_age_days=0):
+    """-> (actions, other, saved_on) from the list on disk, or None."""
+    blob = spine.read_cache(cache, False, max_age_days=max_age_days)
+    data = blob["data"] if blob and blob.get("ok") is True else {}
+    if isinstance(data.get("actions"), dict) and isinstance(data.get("other"), dict):
+        return data["actions"], data["other"], data[spine.CACHE_STAMP]
+    return None
+
+
 def _fetch_price_actions():
     cache = os.path.join(paths.cache_dir("filings"), "price_actions.json")
-    cached = spine.read_cache(cache, False)
-    if cached and cached.get("ok") is True and isinstance(cached["data"].get("actions"), dict):
-        return cached["data"]["actions"], None
+    saved = _saved_actions(cache)
+    if saved:
+        return saved[0], saved[1], None
     url = _CA_URL + "?" + urlencode({"index": "equities", "from_date": _ACTIONS_FROM,
                                      "to_date": (date.today() + _ACTIONS_AHEAD).strftime("%d-%m-%Y")})
     rows, gap = _nse_json(url, _CA_REFERER)
-    actions = {}
+    actions, other = {}, {}
     for row in rows:
-        if not isinstance(row, dict):
+        if not isinstance(row, dict) or _first(row, "series") not in _SHARE_SERIES:
             continue
         symbol = _norm_symbol(_first(row, "symbol"))
         ex_date = spine.iso_date(_first(row, "exDate"))
         subject = " ".join(str(_first(row, "subject", "purpose")).split())
         if not symbol or not ex_date:
             continue
-        for factor in _action_factors(subject):
-            entry = {"ex_date": ex_date, "factor": factor, "subject": subject}
-            if entry not in actions.setdefault(symbol, []):
-                actions[symbol].append(entry)
+        factors = _action_factors(subject)
+        entries = [(actions, {"ex_date": ex_date, "factor": factor, "subject": subject}) for factor in factors]
+        entries += [(other, {"ex_date": ex_date, "kind": kind, "subject": subject})
+                    for kind in _other_kinds(subject, factors)]
+        for listed, entry in entries:
+            if entry not in listed.setdefault(symbol, []):
+                listed[symbol].append(entry)
     if gap or not actions:
-        return {}, gap or "no corporate actions returned"
-    spine.write_cache(cache, _envelope(True, "NSE", {"actions": actions}, []))
-    return actions, None
+        gap = gap or "no corporate actions returned"
+        saved = _saved_actions(cache, _ANY_AGE_DAYS)
+        if saved:
+            return saved[0], saved[1], f"{gap}; the last saved list is dated {saved[2]}"
+        return {}, {}, gap
+    spine.write_cache(cache, _envelope(True, "NSE", {"actions": actions, "other": other}, []))
+    return actions, other, None
 
 
-def price_actions():
-    """-> ({symbol: [{ex_date, factor, subject}]}, gap): every NSE bonus, split, demerger and
-    scheme ex-date, announced ones included, fetched once a day. A failure is kept for a few minutes, so an unreachable
-    NSE does not stall each symbol of a scan."""
+def _listed_actions():
+    """-> (actions, other, gap), fetched once a day. A failure is kept for a few minutes, so an
+    unreachable NSE does not stall each symbol of a scan."""
     global _actions_memo
     with _actions_lock:
         context = (date.today(), paths.root())
         if (_actions_memo is None or _actions_memo[0] != context
-                or _actions_memo[2] and time.monotonic() - _actions_memo[3] > _ACTIONS_RETRY_S):
-            actions, gap = _fetch_price_actions()
-            _actions_memo = (context, actions, gap, time.monotonic())
-        return _actions_memo[1], _actions_memo[2]
+                or _actions_memo[3] and time.monotonic() - _actions_memo[4] > _ACTIONS_RETRY_S):
+            actions, other, gap = _fetch_price_actions()
+            _actions_memo = (context, actions, other, gap, time.monotonic())
+        return _actions_memo[1:4]
+
+
+def price_actions():
+    """-> ({symbol: [{ex_date, factor, subject}]}, gap): every NSE bonus, split, demerger and
+    scheme ex-date, announced ones included. With NSE unreachable the last saved list is returned,
+    and the gap dates it."""
+    actions, _, gap = _listed_actions()
+    return actions, gap
+
+
+def other_actions():
+    """-> ({symbol: [{ex_date, kind, subject}]}, gap): every NSE rights issue, special dividend,
+    merger and buyback ex-date, from the list `price_actions` reads."""
+    _, other, gap = _listed_actions()
+    return other, gap
 
 
 _RESULT_DESCS = ("financial result updates", "outcome of board meeting")

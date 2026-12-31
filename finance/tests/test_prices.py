@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from finance.compute import ta
-from finance.sources import prices
+from finance.sources import filings, prices
 from finance.tests.harness import check, rel_approx, run
 
 
@@ -16,6 +16,12 @@ SCAN_FIXTURE = {
         {"s": "NSE:TCS", "d": ["TCS", 3890.0, -0.45, -17.6, 1234567, 1.41e13]},
     ],
 }
+
+def _no_corporate_actions():
+    """NSE's corporate-action list, offline, with nothing listed for the stock under test."""
+    from unittest import mock
+    return mock.patch.multiple(filings, price_actions=lambda: ({}, None), other_actions=lambda: ({}, None))
+
 
 def _ohlcv_frame():
     import pandas as pd
@@ -75,7 +81,7 @@ def _adjusted_history(rows):
     fake = types.SimpleNamespace(download=lambda *args, **kwargs: frame)
     with tempfile.TemporaryDirectory() as root, \
             mock.patch.dict(os.environ, {"EVERYTHING_FINANCE_ARTIFACTS": root}), \
-            mock.patch.dict(sys.modules, {"yfinance": fake}):
+            mock.patch.dict(sys.modules, {"yfinance": fake}), _no_corporate_actions():
         return prices.history_df("KPIL", "1y", adjusted=True)[0]
 
 
@@ -220,7 +226,7 @@ def test_history_validates_actual_download_and_reports_drops():
     frame = _ohlcv_frame()
     frame.loc[frame.index[1], "Close"] = float("nan")
     fake = types.SimpleNamespace(download=mock.Mock(return_value=frame))
-    with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"EVERYTHING_FINANCE_ARTIFACTS":root}), mock.patch.dict(sys.modules, {"yfinance":fake}):
+    with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"EVERYTHING_FINANCE_ARTIFACTS":root}), mock.patch.dict(sys.modules, {"yfinance":fake}), _no_corporate_actions():
         result=prices.history("RELIANCE", fresh=True)
     check("valid candles remain usable", result["ok"] and result["data"]["bars"]==2, result)
     check("missing historical close is a visible gap", bool(result["gaps"]), result)
@@ -236,12 +242,12 @@ def test_history_rejects_invalid_geometry_and_duplicate_dates():
     for column, value in (("High",1), ("Low",9999), ("Open",0), ("Volume",-1)):
         frame=_ohlcv_frame();frame.loc[frame.index[1],column]=value
         fake=types.SimpleNamespace(download=mock.Mock(return_value=frame))
-        with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"EVERYTHING_FINANCE_ARTIFACTS":root}), mock.patch.dict(sys.modules, {"yfinance":fake}):
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"EVERYTHING_FINANCE_ARTIFACTS":root}), mock.patch.dict(sys.modules, {"yfinance":fake}), _no_corporate_actions():
             result=prices.history("RELIANCE",fresh=True)
         check("invalid OHLCV excluded with gap",result["data"]["bars"]==2 and bool(result["gaps"]),(column,result))
     frame=_ohlcv_frame();frame=pd.concat([frame,frame.iloc[[1]]])
     fake=types.SimpleNamespace(download=mock.Mock(return_value=frame))
-    with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"EVERYTHING_FINANCE_ARTIFACTS":root}), mock.patch.dict(sys.modules, {"yfinance":fake}):
+    with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"EVERYTHING_FINANCE_ARTIFACTS":root}), mock.patch.dict(sys.modules, {"yfinance":fake}), _no_corporate_actions():
         result=prices.history("RELIANCE",fresh=True)
     check("ambiguous duplicate session excluded entirely", result["data"]["bars"]==2 and all(c["date"]!="2026-06-18" for c in result["data"]["candles"]), result)
 
@@ -253,7 +259,7 @@ def test_history_cache_checks_identity_and_today_is_unverified():
     import types
     fake=types.SimpleNamespace(download=mock.Mock(return_value=_ohlcv_frame()))
     bad=prices._envelope(True,"yfinance",{"symbol":"OTHER","period":"1y","adjusted":False,"candles":[]},[])
-    with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"EVERYTHING_FINANCE_ARTIFACTS":root}), mock.patch.dict(sys.modules, {"yfinance":fake}):
+    with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"EVERYTHING_FINANCE_ARTIFACTS":root}), mock.patch.dict(sys.modules, {"yfinance":fake}), _no_corporate_actions():
         with mock.patch.object(prices,"_read_cache",return_value=bad):
             result=prices.history("RELIANCE")
         check("wrong history cache refetched", fake.download.called and result["data"]["bars"]==3,result)
