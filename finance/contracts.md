@@ -18,7 +18,7 @@ fetched_at, data, gaps}`. No tool name appears on two servers.
 | `finance-company` | `get_company_fundamentals` `get_documents` `run_fundamental_screen` `get_stock_ratios` `get_news` `get_filings` `get_shareholding` `get_corporate_actions` `get_analyst_estimates` `get_risk_inputs` `run_dcf` `reconcile_valuation` `run_governance_checks` `get_earnings_breakout` |
 | `finance-funds` | `resolve_fund` `screen_funds` `get_fund_holdings` `get_nav_history` `get_fund_scan` `get_fund_lookthrough` `run_debt_scenarios` |
 | `finance-personal` | `resolve_holdings` `review_allocation` `run_wealth` `categorize_transactions` `learn_merchant` `detect_recurring` `run_insurance_math` `check_trade` |
-| `finance-workflow` | `manage_alerts` `get_prior_run` `select_strategy` `review_strategy_performance` `resolve_analysis_mode` `decide_debate_round` `bound_call` `prepare_report` `render_report` `publish_report` `send_telegram` |
+| `finance-workflow` | `manage_alerts` `get_prior_run` `select_strategy` `reconcile_close` `review_strategy_performance` `resolve_analysis_mode` `decide_debate_round` `bound_call` `prepare_report` `render_report` `publish_report` `send_telegram` |
 
 Bulk lists (`candles`, `rows`, `positions`, `navs`, `items`, `funds`) **spill to disk**: the tool
 writes the full list and returns `data[<key>]` truncated plus `data[<key>_total]` and
@@ -120,7 +120,7 @@ never re-implemented in a skill:
 | `relative_strength.py` | *(internal to `stock_scan`/`sector_scan`)* | windowed returns + Leading/Improving/Weakening/Lagging classification — the one RS definition |
 | `backtest.py` | `run_backtest` | trading spec → historical expectancy, profit factor, drawdown vs buy-and-hold |
 | `trade_check.py` | `check_trade` | a trade-idea artifact + decision prices → recommendation and unrealized position metrics. It is not proof of an execution |
-| `levels.py` | *(internal to `trade_check`/`alerts`)* | how a stored level or fill reads across NSE bonuses and splits (see *Levels across bonuses and splits*) |
+| `levels.py` | *(internal to `trade_check`/`alerts`/`strategy_library`)* | how a stored level, fill or quantity reads across NSE bonuses and splits (see *Levels across bonuses and splits*) |
 | `fund_scan.py` | `get_fund_scan` | a whole SEBI sub-category → gated, scored shortlist (rolling-return math from `rolling.py`) |
 | `lookthrough.py` | `get_fund_lookthrough` | complete holdings + per-stock ratios → weighted portfolio valuation, cap tilt, concentration |
 | `debt_fund.py` | `run_debt_scenarios` | factsheet YTM, modified duration, TER → one-year return at yield −1, 0, +1 points (and any extra shifts) |
@@ -135,7 +135,7 @@ never re-implemented in a skill:
 | `budget.py` | `categorize_transactions` `learn_merchant` `detect_recurring` | a statement table → categories, the durable merchant map, recurring spend |
 | `insurance_math.py` | `run_insurance_math` | user-supplied figures → term cover need, health sum insured, IDV/NCB sanity, marginal IRR of continuing a policy |
 | `alerts.py` | `manage_alerts` | the alert inbox: list / add / dismiss / snooze / sweep / evaluate (see *Artifact: alert*) |
-| `strategy_library.py` | `select_strategy` `review_strategy_performance` | active spec × market context → the pick; verified closes → KEEP/OPTIMIZE/DEACTIVATE/REVIEW |
+| `strategy_library.py` | `select_strategy` `reconcile_close` `review_strategy_performance` | active spec × market context → the pick; a trade's exit executions → its `result`; verified closes → KEEP/OPTIMIZE/DEACTIVATE/REVIEW |
 | `debate.py` | `resolve_analysis_mode` `decide_debate_round` | the deep-analysis mode; whether the debate runs another round |
 | `verdict.py` | `bound_call` | the legs' integrity, financials, valuation and sector reads → the strongest call a long-term verdict may make, and whether a given call is within it |
 
@@ -626,13 +626,22 @@ filled quantity, and keeps `plan.entry` and the original `plan.stop`. It appends
 A partial exit, a position missing from the broker, or the user agreeing to an exit does not close the
 artifact; only broker exit executions do.
 
-On close, `result` carries `{exit_date, exit_reason, exit_price, exit_qty, charges, realized_R, realized_pnl,
-holding_sessions, execution: {source, exit_trade_ids}}`. `exit_reason` is
+On close, `result` carries `{exit_date, exit_reason, exit_price, exit_qty, costed_qty, charges, realized_R,
+realized_pnl, holding_sessions, execution: {source, exit_trade_ids}}`. `exit_reason` is
 `EXIT_STOP|EXIT_THESIS|EXIT_TARGET|EXIT_TIME|MANUAL`; `execution.source` is `kite|upstox` with the broker's
-trade IDs. `exit_qty` must cover the whole `sizing.qty`, and `exit_price` is the quantity-weighted exit price.
-`charges` are the actual entry and exit charges. Net P&L = (exit − fill) × qty − charges, signed for direction;
-realized R = net P&L / ((fill − stop) × qty). A missing input leaves the derived figures null with a gap; they
-are never filled from a quote.
+trade IDs. `exit_qty`, `costed_qty` and `exit_price` are in the share terms of `exit_date`, the last exit.
+`exit_qty` is the whole `sizing.qty` in those terms, rounded down to whole shares at each action. `costed_qty`
+is the shares the executions account for, a share exited before an ex-date counting as all it would have become;
+only its shortfall from the unrounded entry is cash paid out, and an absent `costed_qty` reads as `exit_qty`.
+`exit_price` is the rupees received over `costed_qty`.
+`charges` are the actual entry and exit charges. With fill and stop read to `exit_date` (below), net P&L =
+(exit − fill) × `costed_qty` − charges, signed for direction; realized R = net P&L / the fill-to-stop risk on
+the whole recorded `sizing.qty`. A missing input leaves the derived figures null with a gap; they are never
+filled from a quote.
+
+`reconcile_close` works out `result`, all but `exit_reason` and `holding_sessions`, from the artifact, the exit
+executions `[{trade_id, date, quantity, price}]` as each traded, `source` and `charges`. It refuses exits that
+do not sell exactly what was held, and lists what it read differently in `restated`, as `check_trade` does.
 
 `review_strategy_performance` checks execution IDs, dates, quantities and the P&L arithmetic. A closed
 artifact that fails is listed in `gaps` and the strategy gets `REVIEW`, so its status does not change
@@ -832,7 +841,8 @@ surfaces without a `daily-brief`; nothing evaluates `{check}` alerts or places a
 
 ## Levels across bonuses and splits
 
-`finance/compute/levels.py`, read by `check_trade` and `evaluate`. From the ex-date of a bonus or split dated
+`finance/compute/levels.py`, read by `check_trade`, `evaluate`, `reconcile_close` and
+`review_strategy_performance`. From the ex-date of a bonus or split dated
 after a level was written, the level is multiplied by the share of the old price the action leaves. Yahoo
 usually restates its whole history, so every bar is in the new terms. Where its series still steps (a break on
 the ex-date; on 1 January of that year, where one jump can carry several of the year's ex-dates; or up to 30
@@ -843,6 +853,12 @@ ex-date still ahead; the level was written between an early step and the ex-date
 its ratio does not explain; or a price file without `open`. Without NSE's list nothing is restated and a
 crossing is not confirmed. Demergers are not restated, and a bonus Yahoo applies early that moves the price 25%
 or less goes unseen. `test_levels.py`.
+
+A close compares no price series, because executions carry the prices traded. Its fill, stop and quantity take
+every action dated after they were written and on or before the exit date. A fraction of a share an action pays
+out in cash is left out of P&L, with a gap. While NSE's list cannot be read, only a close whose values
+were all written on its exit date is verified, and `update_spec` leaves the spec of a strategy holding any other
+as it is. `test_strategy_library.py`.
 
 ## Artifact: watchlist
 **Producer/consumer:** `daily-brief` (auto-adds *vetted* opportunities, recommends pruning; never

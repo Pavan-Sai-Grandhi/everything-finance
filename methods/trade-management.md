@@ -44,7 +44,7 @@ Two layers need judgement:
   on a mechanical HOLD.
 
 A verdict is a recommendation. An artifact closes only when broker executions cover the whole
-entry quantity.
+entry (see *Recording a close*).
 
 ## Position states [plugin]
 
@@ -85,11 +85,16 @@ and the confirmed entry date; without them it is unassessed.
 
 ## Recording a close [plugin]
 
-`result` is written from broker fills and charges only: the quantity-weighted exit price, the last
-execution date and the trade ids. Net P&L is fills minus charges; realized R is net P&L ÷
-((fill − original stop) × quantity), reversed for a short. The original stop and the entry
-quantity stay the risk denominator after partial exits. Unknown charges or stop leave those
-fields null with a gap, and the performance review skips the close.
+`result` is written from broker fills and charges only, as `reconcile_close` works it out
+(`finance/compute/strategy_library.py`): the last execution date, the trade ids, and the quantity
+and average exit price in that date's share terms, so 10 shares bought before a 1:1 bonus close
+as 20. Net P&L is fills minus charges; realized R is net P&L ÷ ((fill − original stop) × entry
+quantity), reversed for a short, with fill, stop and quantity read across NSE bonuses and splits
+(`finance/compute/levels.py`) and left as recorded in the artifact. The original stop and the
+entry quantity stay the risk denominator after partial exits. P&L covers the shares the exits
+account for, so a fraction of a share paid out in cash is left out of it. Unknown charges, or a
+stop that is unknown or no longer on the losing side of the fill, leave those fields null with a
+gap, and the performance review skips the close.
 
 A trading-session time stop counts observed sessions after entry; its alert asks for
 re-validation rather than guessing a calendar date.

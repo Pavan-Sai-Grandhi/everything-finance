@@ -107,6 +107,11 @@ CASES = {
         ("manage_alerts", {"action": "sweep"}, ["expired", "unsnoozed"]),
         ("get_prior_run", {"skill": "dcf", "subject": "RELIANCE"}, ["path"]),
         ("select_strategy", {}, ["outcome"]),
+        ("reconcile_close",
+         # Entered and exited the same day, so no NSE list is needed.
+         {"trade": "CLOSE", "source": "kite", "charges": 0,
+          "exits": [{"trade_id": "smoke", "date": "2026-01-05", "quantity": 1, "price": 110}]},
+         ["result"]),
         ("review_strategy_performance", {}, ["strategies"]),
         ("bound_call", {"integrity_gate": "PASS", "financials_verdict": "investment-grade",
                         "value_stance": "Fair", "sector_story": "structural_growth",
@@ -137,6 +142,8 @@ FILE_ARG = {"run_strategy_screen": ("spec", "SPEC"), "run_backtest": ("spec", "S
 # Synthetic personal inputs written into the server's temporary artifact root.
 SYNTHETIC = {
     "PORTFOLIO": ("portfolio.json", {"positions": [{"ticker": "SMOKETEST", "qty": 1, "ltp": 100}]}),
+    "CLOSE": ("close.json", {"symbol": "SMOKETEST", "fill_avg": 100, "entry_date": "2026-01-05",
+                             "plan": {"stop": 90}, "sizing": {"qty": 1}}),
     "BOOK": ("book.json", {"holdings": [{"ticker": "SMOKETEST", "value": 100, "kind": "stock"}]}),
     "PICTURE": ("picture.json", {}),
     "TXNS": ("txns.json", [{"date": "2026-01-05", "description": "UPI/NETFLIX/ybl",
