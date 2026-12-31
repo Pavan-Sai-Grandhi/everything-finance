@@ -7,6 +7,7 @@ primitives define moving averages exactly as in screening and backtesting. Recor
 levels and fills are read across bonuses and splits by `levels.py`.
 """
 import csv
+import operator
 import re
 
 from finance import breaks
@@ -293,28 +294,39 @@ def check(trade, ohlcv=None, ltp=None, entry=None, qty=None, sessions_held=None)
         gaps.append("time stop unassessed — need entry_date and covering price history, or verified sessions_held")
     checked = checked or (time_stop is not None and held is not None)
     adverse, favourable = ("low", "high") if long else ("high", "low")
+
+    def first_hit(name, level, side):
+        """The (day, price) that crossed `level`, or None."""
+        if level is None:
+            return None
+        hit, doubt = plan_reading.first_crossing(
+            level, ((row["date"], row[side]) for row in window), operator.le if side == "low" else operator.ge)
+        if doubt:
+            day, price = doubt
+            doubts.append(f"{name.upper()} not confirmed on {day}: {side} {price:.2f} crosses only one of "
+                          f"{plan_reading.at(level, day):.2f} and {plan_reading.at(level, day, True):.2f}; "
+                          f"{plan_reading.unsure}")
+        return hit
+
     stop_bar = target_bar = None
     if plan_reading.held:
         doubts.append(f"stop and target not checked: {plan_reading.held}")
     else:
-        stop_bar = next((row for row in window if stop is not None
-                         and (row["low"] <= plan_reading.at(stop, row["date"]) if long
-                              else row["high"] >= plan_reading.at(stop, row["date"]))), None)
-        target_bar = next((row for row in window if target is not None
-                           and (row["high"] >= plan_reading.at(target, row["date"]) if long
-                                else row["low"] <= plan_reading.at(target, row["date"]))), None)
+        stop_bar = first_hit("stop", stop, adverse)
+        target_bar = first_hit("target", target, favourable)
 
-    def crossing(name, level, row, side):
-        at = plan_reading.at(level, row["date"])
+    def crossing(name, level, bar, side):
+        day, price = bar
+        at = plan_reading.at(level, day)
         written = "" if at == level else f" (written {level:.2f}, restated for {plan_reading.note})"
         verb = "breached" if name == "stop" else "reached"
-        return f"{name.upper()} {verb} on {row['date']}: {side} {row[side]:.2f} vs {name} {at:.2f}{written}"
+        return f"{name.upper()} {verb} on {day}: {side} {price:.2f} vs {name} {at:.2f}{written}"
 
     if plan_reading.unverified:
-        for name, level, row, side in (("stop", stop, stop_bar, adverse),
+        for name, level, bar, side in (("stop", stop, stop_bar, adverse),
                                        ("target", target, target_bar, favourable)):
-            if row:
-                doubts.append(f"{crossing(name, level, row, side)}, not confirmed: {plan_reading.unverified}")
+            if bar:
+                doubts.append(f"{crossing(name, level, bar, side)}, not confirmed: {plan_reading.unverified}")
         stop_bar = target_bar = None
     if stop_bar:
         verdict = "EXIT_STOP"

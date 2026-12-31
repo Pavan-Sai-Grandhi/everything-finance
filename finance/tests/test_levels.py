@@ -68,15 +68,15 @@ TODAY = "2026-12-30"
 
 
 @contextlib.contextmanager
-def market(until=TODAY, nse_gap=None, today=TODAY, actions=ACTIONS):
+def market(until=TODAY, nse_gap=None, today=TODAY, actions=ACTIONS, bars=BARS):
     """Yahoo and NSE as read above, on the day `today`."""
-    with test_breaks.market(until=until, bars=BARS, nse_gap=nse_gap, nse=actions), \
+    with test_breaks.market(until=until, bars=bars, nse_gap=nse_gap, nse=actions), \
          mock.patch.object(levels, "india_today", return_value=today), \
          mock.patch.object(alerts, "_india_today", return_value=today):
         yield
 
 
-def _trade(symbol, created, entry_date, fill, stop, target, qty=10, extra=""):
+def _trade(symbol, created, entry_date, fill, stop, target, qty=10, extra="", thesis=None):
     with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as stream:
         stream.write(textwrap.dedent(f"""\
             symbol: {symbol}
@@ -88,6 +88,8 @@ def _trade(symbol, created, entry_date, fill, stop, target, qty=10, extra=""):
             plan: {{entry: {fill}, stop: {stop}, target: {target}{extra}}}
             sizing: {{qty: {qty}}}
             """))
+        if thesis:
+            stream.write(f"thesis_invalidation: ['{thesis}']\n")
     return stream.name
 
 
@@ -228,18 +230,78 @@ def test_levels_written_between_an_early_step_and_the_ex_date_are_held():
                         "2026-12-15 and before the ex-date, so its share terms are unknown", later)
 
 
-def test_an_early_jump_too_small_to_tell_from_a_move_holds_the_level():
-    # The bars from 8 Sep open 9% lower: a stop of 720 written before would read as hit on them.
-    before = _trade("TMPV", "2025-08-29", "2025-08-29", fill=735, stop=720, target=900)
-    after = _trade("TMPV", "2025-08-29", "2025-08-29", fill=735, stop=600, target=800,
-                   extra=", set_on: 2025-09-17")
+def _tmpv(stop=600, target=900, extra="", thesis=None):
+    """A TMPV trade taken 29 Aug 2025. Its bars from 8 Sep open 9% lower, about the ratio of the
+    1:10 bonus going ex on 16 Sep, so the bars before are in either share terms."""
+    return _trade("TMPV", "2025-08-29", "2025-08-29", fill=735, stop=stop, target=target, extra=extra,
+                  thesis=thesis)
+
+
+def test_a_jump_a_move_could_explain_doubts_only_the_bars_before_it():
+    rewritten = ", set_on: 2025-09-17"
     with market():
-        held, rewritten = trade_check.check(before)["data"], trade_check.check(after)["data"]
-    check("the trade is reviewed, not exited", held["verdict"] == "REVIEW"
-          and "cannot be told apart" in held["reasons"][-1]
-          and (held["metrics"]["stop"], held["metrics"]["target"]) == (None, None), held)
-    check("a level written after the ex-date is compared", rewritten["verdict"] == "HOLD"
-          and (rewritten["metrics"]["stop"], rewritten["metrics"]["target"]) == (600.0, 800.0), rewritten)
+        quiet, certain, stop, target, later_stop, later = (
+            trade_check.check(trade)["data"] for trade in (
+                _tmpv(stop=720), _tmpv(stop=780), _tmpv(stop=750), _tmpv(target=800),
+                _tmpv(stop=690, extra=rewritten), _tmpv(target=800, extra=rewritten)))
+    metrics = quiet["metrics"]
+    check("a level no reading crosses is read in today's share terms", quiet["verdict"] == "HOLD"
+          and (metrics["stop"], metrics["target"], metrics["entry"], metrics["qty"]) == (654.55, 818.18, 668.18, 11),
+          quiet)
+    check("a stop crossed after the jump still exits", certain["verdict"] == "EXIT_STOP"
+          and certain["reasons"][0].startswith("STOP breached on 2025-09-08: low 694.05 vs stop 709.09"),
+          certain["reasons"])
+    for name, data, said in (
+            ("a stop", stop, "STOP not confirmed on 2025-09-01: low 737.61 crosses only one of 750.00 and 681.82"),
+            ("a target", target,
+             "TARGET not confirmed on 2025-09-01: high 760.65 crosses only one of 800.00 and 727.27"),
+            ("a stop written after the ex-date", later_stop,
+             "STOP not confirmed on 2025-09-01: low 737.61 crosses only one of 759.00 and 690.00")):
+        check(f"{name} crossed in one reading only is reviewed", data["verdict"] == "REVIEW"
+              and data["reasons"][0].startswith(said), (data["verdict"], data["reasons"]))
+    check("a level written after the ex-date is compared", later["verdict"] == "HOLD"
+          and (later["metrics"]["stop"], later["metrics"]["target"]) == (600.0, 800.0), later)
+
+
+def test_alerts_and_conditions_are_evaluated_beside_such_a_jump():
+    with market():
+        data = trade_check.check(_tmpv(thesis="close below 785"))["data"]
+        doubtful = _stored("TMPV", 750, "2025-08-29", legacy=False)
+        crossed = _stored("TMPV", 785, "2025-08-29", legacy=False)
+        fired, gaps = alerts.evaluate([doubtful, crossed])
+        still = [a["id"] for a in alerts.load_open() if a["status"] == "open"]
+    # The last close is 711.2 and 785 is 713.64 now.
+    check("a price condition is evaluated", data["verdict"] == "EXIT_THESIS", data)
+    check("an alert fires on the first close both readings agree on",
+          [(a["id"], a["fired_on"], a["fired_level"]) for a in fired] == [(crossed["id"], "2025-09-10", 713.64)],
+          fired)
+    check("one crossed in one reading only stays open and says why", doubtful["id"] in still and len(gaps) == 1
+          and "not fired: the close 735.9 on 2025-08-29 crosses only one of 750 and 681.82" in gaps[0], gaps)
+
+
+def test_a_small_early_jump_still_holds_a_level_whose_own_terms_are_unknown():
+    with market():
+        between = trade_check.check(_tmpv(extra=", set_on: 2025-09-09"))["data"]
+    with market(until="2025-09-12", today="2025-09-12"):
+        ahead = trade_check.check(_tmpv())["data"]
+    with market(until="2025-09-15", today="2025-09-16"):
+        due = trade_check.check(_tmpv())["data"]
+    for name, data, said in (
+            ("written between the jump and the ex-date", between, "so its share terms are unknown"),
+            ("read before the ex-date", ahead, "from 2025-09-08, before the ex-date"),
+            ("read on the ex-date with no session from it", due, "has no session from the ex-date yet")):
+        check(f"a level {name} is held", data["verdict"] == "REVIEW" and said in data["reasons"][0]
+              and data["metrics"]["stop"] is None, (data["verdict"], data["reasons"]))
+
+
+def test_two_such_jumps_doubt_the_bars_before_the_later_one():
+    twice = test_breaks._early(test_breaks._early(test_breaks.TMPV_EARLIER, "2025-09-12", 10 / 11),
+                               "2025-09-04", 10 / 11)
+    with market(bars={**BARS, "TMPV": twice}):
+        data = trade_check.check(_tmpv(stop=780))["data"]
+    check("a stop crossed after both still exits", data["verdict"] == "EXIT_STOP"
+          and data["reasons"][0].startswith("STOP breached on 2025-09-12: low 707.35 vs stop 709.09")
+          and data["metrics"]["qty"] == 11, data)
 
 
 def test_a_price_file_reads_an_early_bonus_like_the_source():

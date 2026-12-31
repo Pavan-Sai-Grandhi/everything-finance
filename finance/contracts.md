@@ -851,12 +851,13 @@ multiplied by the share of the old price the action leaves. Yahoo usually restat
 is in the new terms. Where its series still steps (a break on the ex-date; on 1 January of that year, where one
 jump can carry several of the year's ex-dates; or up to 30 days before the ex-date), the bars before the step are
 in the old terms: a level written before the ex-date meets them as written, one written after it is divided by
-that share for them. A level is held when the step cannot be placed: the ex-date has arrived and the series has
-neither a step nor a session from it; the series steps before an ex-date still ahead; the level was written
-between an early step and the ex-date; it was written before the ex-date and the early step is for a ratio that
-moves the price less than 15%, which a real gap can match; a jump beside the action that its ratio does not
-explain; or a price file without `open`. Without NSE's list nothing is restated and a crossing is not confirmed.
-Demergers are not restated. `test_levels.py`.
+that share for them. A real gap can be the size of a ratio that moves the price less than 15%, so an early step for
+one is doubted: the bars before it are read both ways, a crossing counts only when both readings agree, and one
+that crosses in a single reading gives REVIEW, or leaves the alert open with a gap. A level is held when the step
+cannot be placed: the ex-date has arrived and the series has no session from it and either no step or only a
+doubted one; the series steps before an ex-date still ahead; the level was written between an early step and the
+ex-date; a jump beside the action that its ratio does not explain; or a price file without `open`. Without NSE's
+list nothing is restated and a crossing is not confirmed. Demergers are not restated. `test_levels.py`.
 
 A close compares no price series, because executions carry the prices traded. Its fill, stop and quantity take
 every action dated after they were written and on or before the exit date. A fraction of a share an action pays
