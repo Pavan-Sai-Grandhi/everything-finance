@@ -6,7 +6,9 @@ such price jumps and does not signal across them. Where an NSE bonus or split ra
 a jump, the earlier bars are restated by it instead of cut. A demerger or scheme is restated by
 the ex-date opening price and labelled an estimate that includes that day's market move, one
 that moves the price 5% or less too. NSE's other corporate actions are listed and adjusted or
-flagged, and with NSE unreachable the last saved list is used and dated.
+flagged, and with NSE unreachable the last saved list is used and dated. Yahoo can apply a ratio
+days before the NSE ex-date, so a ratio-sized jump in the weeks before an announced ex-date is
+restated or flagged too, however small the move.
 """
 import contextlib
 import json
@@ -163,6 +165,86 @@ YAHOO = {
         ('2017-12-11', 1594.0, 1594.0, 1345.6, 1424.0, 1422.519287, 312),
         ('2017-12-12', 1484.8, 1484.8, 1311.0, 1318.1, 1316.729492, 340),
     ],
+    # Bonus 2:1, ex 24 Dec 2026, applied from 15 Dec: nine days early.
+    "SBCL": [
+        ('2026-11-02', 1042.900024, 1088.800049, 997.400024, 1029.0, 1028.338257, 401624),
+        ('2026-11-03', 1039.900024, 1065.0, 1035.300049, 1056.800049, 1056.120483, 170554),
+        ('2026-11-04', 1070.5, 1144.0, 981.5, 1071.300049, 1070.611084, 825689),
+        ('2026-11-05', 1101.400024, 1109.400024, 992.0, 998.099976, 997.45813, 546453),
+        ('2026-11-06', 990.0, 1006.0, 927.299988, 997.700012, 997.058411, 468290),
+        ('2026-11-09', 1024.900024, 1026.900024, 980.599976, 998.599976, 997.957825, 173564),
+        ('2026-11-11', 1028.0, 1049.0, 1008.0, 1044.099976, 1043.428589, 172844),
+        ('2026-11-12', 1046.900024, 1060.0, 1029.900024, 1036.699951, 1036.033325, 101214),
+        ('2026-11-13', 1030.0, 1052.900024, 1026.0, 1035.199951, 1035.199951, 75052),
+        ('2026-11-16', 1038.900024, 1042.900024, 983.299988, 985.799988, 985.799988, 154651),
+        ('2026-11-17', 985.799988, 1018.0, 985.0, 988.799988, 988.799988, 159232),
+        ('2026-11-18', 985.0, 997.200012, 955.0, 960.200012, 960.200012, 136621),
+        ('2026-11-19', 965.700012, 984.900024, 954.799988, 967.599976, 967.599976, 86967),
+        ('2026-11-20', 958.700012, 967.5, 924.0, 938.400024, 938.400024, 141014),
+        ('2026-11-23', 925.0, 956.700012, 905.200012, 933.299988, 933.299988, 222497),
+        ('2026-11-25', 936.900024, 956.900024, 921.099976, 936.599976, 936.599976, 98657),
+        ('2026-11-26', 946.900024, 1030.099976, 930.599976, 1002.5, 1002.5, 285524),
+        ('2026-11-27', 1002.5, 1021.900024, 994.0, 1006.5, 1006.5, 103151),
+        ('2026-11-30', 1006.0, 1039.0, 1006.0, 1035.800049, 1035.800049, 110701),
+        ('2026-12-01', 1059.800049, 1106.699951, 1041.300049, 1096.800049, 1096.800049, 203239),
+        ('2026-12-02', 1100.0, 1172.099976, 1097.0, 1153.599976, 1153.599976, 496932),
+        ('2026-12-03', 1155.800049, 1176.0, 1111.0, 1122.800049, 1122.800049, 271093),
+        ('2026-12-04', 1133.900024, 1195.0, 1130.900024, 1181.199951, 1181.199951, 364377),
+        ('2026-12-07', 1201.0, 1284.400024, 1184.0, 1242.800049, 1242.800049, 867370),
+        ('2026-12-08', 1243.0, 1254.9, 1203.6, 1242.8, 1242.800049, 191870),
+        ('2026-12-09', 1249.2, 1265.0, 1210.0, 1253.7, 1253.699951, 256858),
+        ('2026-12-10', 1265.7, 1283.0, 1240.0, 1258.9, 1258.900024, 172696),
+        ('2026-12-11', 1250.0, 1270.0, 1224.1, 1263.2, 1263.199951, 109704),
+        ('2026-12-14', 1269.4, 1274.9, 1208.6, 1219.0, 1219.0, 175900),
+        ('2026-12-15', 404.0, 406.3, 386.87, 390.2, 390.200012, 781512),
+        ('2026-12-16', 388.33, 398.93, 388.0, 390.43, 390.433319, 262302),
+        ('2026-12-17', 396.0, 400.9, 379.0, 396.1, 396.100006, 526077),
+        ('2026-12-18', 399.67, 423.0, 398.1, 419.97, 419.966675, 853260),
+        ('2026-12-21', 424.53, 425.6, 378.0, 378.0, 378.0, 1465410),
+        ('2026-12-22', 364.0, 379.73, 351.9, 376.23, 376.233337, 1947213),
+        ('2026-12-23', 375.53, 398.77, 357.53, 388.47, 388.466675, 959133),
+        ('2026-12-24', 388.6, 404.5, 381.4, 385.4, 385.399994, 493262),
+        ('2026-12-28', 373.1, 398.6, 372.0, 392.7, 392.700012, 460739),
+        ('2026-12-29', 380.5, 421.5, 370.8, 409.2, 409.200012, 1065914),
+    ],
+    # Split from Rs 5 to Re 1, ex 16 Oct 2026, applied from 6 Oct: ten days early.
+    "BANSALWIRE": [
+        ('2026-10-01', 325.8, 325.8, 317.0, 323.05, 323.049988, 76604),
+        ('2026-10-05', 323.0, 327.7, 321.0, 323.05, 323.049988, 40679),
+        ('2026-10-06', 64.61, 67.04, 64.61, 65.14, 65.139999, 501620),
+        ('2026-10-07', 65.56, 66.18, 64.03, 64.8, 64.800003, 550555),
+        ('2026-10-08', 65.75, 65.8, 61.94, 62.64, 62.639999, 945265),
+        ('2026-10-09', 62.96, 64.85, 62.01, 63.16, 63.16, 321455),
+        ('2026-10-12', 63.99, 64.8, 63.0, 63.96, 63.959999, 345055),
+        ('2026-10-13', 64.2, 64.2, 62.52, 63.64, 63.639999, 351975),
+        ('2026-10-14', 63.81, 63.97, 62.42, 62.8, 62.799999, 402460),
+        ('2026-10-15', 63.14, 64.4, 62.9, 63.12, 63.119999, 1079300),
+        ('2026-10-16', 66.95, 66.95, 61.0, 61.65, 61.650002, 439064),
+        ('2026-10-19', 60.0, 63.95, 58.95, 62.7, 62.700001, 566235),
+    ],
+    # Bonus 1:10, ex 17 Mar 2020. The 13 Mar crash opened 6.9% down and traded back up.
+    "KTKBANK": [
+        ('2020-03-09', 57.909088, 58.909088, 55.454544, 56.136364, 47.300194, 1481803),
+        ('2020-03-11', 56.272728, 57.636364, 55.409088, 56.5, 47.606598, 1270965),
+        ('2020-03-12', 54.31818, 54.454544, 50.227272, 50.772728, 42.78083, 3302367),
+        ('2020-03-13', 47.272728, 52.727272, 40.636364, 52.181816, 43.968117, 2523309),
+        ('2020-03-16', 50.909088, 50.909088, 47.136364, 47.363636, 39.908344, 2006604),
+        ('2020-03-17', 50.0, 51.900002, 48.5, 49.849998, 42.003338, 2659141),
+        ('2020-03-18', 50.5, 50.900002, 44.25, 45.5, 38.338051, 3065108),
+        ('2020-03-19', 42.25, 48.0, 41.0, 45.25, 38.127407, 1711131),
+    ],
+    # Bonus 1:10, ex 31 Aug 2021. 17 Aug opened 8.5% down and traded back up.
+    "MITTAL": [
+        ('2021-08-12', 0.881303, 0.897474, 0.848961, 0.869175, 0.869175, 450778),
+        ('2021-08-13', 0.869175, 0.881303, 0.81662, 0.869175, 0.869175, 241745),
+        ('2021-08-16', 0.857047, 0.873218, 0.824705, 0.861089, 0.861089, 323510),
+        ('2021-08-17', 0.788321, 0.873218, 0.788321, 0.840876, 0.840876, 615656),
+        ('2021-08-18', 0.857047, 0.857047, 0.800449, 0.808535, 0.808535, 648728),
+        ('2021-08-20', 0.792364, 0.812577, 0.764065, 0.768108, 0.768108, 588681),
+        ('2021-08-30', 0.840876, 0.905559, 0.836833, 0.897474, 0.897474, 1157884),
+        ('2021-08-31', 0.987221, 0.987221, 0.951645, 0.978327, 0.978327, 592485),
+        ('2021-09-01', 1.005009, 1.01835, 0.978327, 0.996115, 0.996115, 714322),
+    ],
 }
 # The sessions around TMPV's demerger, for stocks with no break in them.
 AROUND_DEMERGER = {
@@ -315,6 +397,10 @@ NSE = [
     _nse("VERTOZ", "25-Jun-2025", "Consolidation Of Equity Shares From Re 1 Per Share To Rs 10 Per Share"),
     _nse("TCS", "24-Nov-2023", "Buy Back"),
     _nse("IFGLEXPOR", "14-Sep-2017", " Scheme Of Amalgamation"),
+    _nse("SBCL", "24-Dec-2026", "Bonus 2:1"),
+    _nse("BANSALWIRE", "16-Oct-2026", "Face Value Split (Sub-Division) - From Rs 5/- Per Share To Re 1/- Per Share"),
+    _nse("KTKBANK", "17-Mar-2020", "Bonus 1:10"),
+    _nse("MITTAL", "31-Aug-2021", "Bonus 1:10"),
 ]
 
 
@@ -738,6 +824,118 @@ def test_bars_already_adjusted_are_not_restated_again():
     check("the step into the left bar is a break the ratio reaches back to",
           _days(env) == ["2024-12-31"] and [row["since"] for row in env["data"]["restated"]] == ["2024-12-31"],
           (env["data"]["breaks"], env["data"]["restated"]))
+
+
+def _early(rows, day, ratio):
+    """`rows` as Yahoo serves a ratio applied from `day`, ahead of its ex-date: the bars before it
+    still on the old share basis. No listed stock shows this below a 1:1 today."""
+    return [(d, *(round(value / ratio, 6) for value in values[:-1]), round(values[-1] * ratio)) if d < day
+            else (d, *values) for d, *values in rows]
+
+
+def _calendar(ex_date, *subjects):
+    return [_nse("TMPV", ex_date, subject) for subject in subjects]
+
+
+def _restated(env):
+    return [(row["date"], round(row["factor"], 4)) for row in env["data"]["restated"]]
+
+
+def test_a_ratio_applied_before_its_ex_date():
+    with market():
+        sbcl = prices.history("SBCL", adjusted=True)
+        unadjusted = prices.history("SBCL")
+        wire = prices.history("BANSALWIRE", adjusted=True)
+    with market(until="2026-12-18"):
+        ahead = prices.history("SBCL", adjusted=True)
+    for name, env in (("after", sbcl), ("before", ahead)):
+        check(f"a 2:1 bonus applied early is restated there, read {name} its ex-date",
+              env["data"]["breaks"] == [] and _restated(env) == [("2026-12-15", 0.3333)]
+              and env["data"]["restated"][0]["action"] == {"ex_date": "2026-12-24", "subject": "Bonus 2:1"},
+              (env["data"]["breaks"], env["data"]["restated"]))
+        check(f"and listed as restated, read {name} its ex-date",
+              [(row["ex_date"], row["treatment"]) for row in env["data"]["corporate_actions"]]
+              == [("2026-12-24", "restated")], env["data"]["corporate_actions"])
+    # 1219.0 / 3.
+    check("earlier prices are on the new share basis", approx(_bar(sbcl, "2026-12-14")["close"], 406.333),
+          _bar(sbcl, "2026-12-14"))
+    check("unadjusted, the break names the action and its later ex-date", unadjusted["data"]["breaks"] == [
+        {"date": "2026-12-15", "gap_pct": -66.9, "action": {"ex_date": "2026-12-24", "subject": "Bonus 2:1"}}],
+        unadjusted["data"]["breaks"])
+    check("a split applied early is restated too",
+          wire["data"]["breaks"] == [] and _restated(wire) == [("2026-10-06", 0.2)],
+          (wire["data"]["breaks"], wire["data"]["restated"]))
+
+
+def test_a_ratio_of_25_percent_or_less_applied_before_its_ex_date():
+    with market(bars={"TMPV": TMPV_EARLIER}, nse=[]):
+        real = prices.history("TMPV", adjusted=True)
+    for subject, ratio in (("Bonus 1:4", 0.8), ("Bonus 1:5", 5 / 6)):
+        for ex_date in ("16-Sep-2025", "24-Sep-2025"):  # inside the series, and past its end
+            with market(bars={"TMPV": _early(TMPV_EARLIER, "2025-09-08", ratio)}, nse=_calendar(ex_date, subject)):
+                env = prices.history("TMPV", adjusted=True)
+            check(f"{subject}, ex {ex_date}: restated at the step, nothing cut",
+                  env["data"]["breaks"] == [] and _restated(env) == [("2025-09-08", round(ratio, 4))],
+                  (env["data"]["breaks"], env["data"]["restated"]))
+            check(f"{subject}, ex {ex_date}: the series is the one without the step",
+                  all(approx(a["close"], b["close"], 0.05)
+                      for a, b in zip(env["data"]["candles"], real["data"]["candles"])),
+                  [(a["close"], b["close"]) for a, b in zip(env["data"]["candles"], real["data"]["candles"])][:12])
+    with market(bars={"TMPV": _early(TMPV_EARLIER, "2025-09-08", 10 / 11)},
+                nse=_calendar("16-Sep-2025", "Bonus 1:10")):
+        env = prices.history("TMPV", adjusted=True)
+    # 5 Sep's dividend-adjusted close, 686.009338, on the old basis: times 1.1.
+    check("a ratio too small to restate is flagged and no price rewritten",
+          _restated(env) == [] and _days(env) == ["2025-09-08"]
+          and env["data"]["breaks"][0]["action"] == {"ex_date": "2025-09-16", "subject": "Bonus 1:10"}
+          and approx(_bar(env, "2025-09-05")["close"], 754.6, 0.05), (env["data"], env["gaps"]))
+
+
+def test_which_jump_before_an_ex_date_is_the_actions():
+    with market():
+        bank, mittal = (prices.history(symbol, adjusted=True) for symbol in ("KTKBANK", "MITTAL"))
+    for name, env in (("KTKBANK", bank), ("MITTAL", mittal)):
+        check(f"{name}: a real gap that traded back is not its 1:10 bonus",
+              env["data"]["breaks"] == [] and env["data"]["restated"] == [],
+              (env["data"]["breaks"], env["data"]["restated"]))
+
+    def read(bars, ex_date, *subjects):
+        with market(bars={"TMPV": bars}, nse=_calendar(ex_date, *subjects or ("Bonus 1:4",))):
+            return prices.history("TMPV", adjusted=True)
+
+    # 28 Aug is 32 days before 29 Sep.
+    env = read(_early(TMPV_EARLIER, "2025-08-28", 0.8), "29-Sep-2025")
+    check("a like jump more than 30 days before the ex-date is a move",
+          env["data"]["breaks"] == [] and env["data"]["restated"] == [], env["data"])
+    env = read(_early(_early(TMPV_EARLIER, "2025-09-16", 0.8), "2025-09-04", 0.8), "16-Sep-2025")
+    check("with the jump on the ex-date, an earlier like one is a move",
+          env["data"]["breaks"] == [] and _restated(env) == [("2025-09-16", 0.8)], env["data"])
+    env = read(_early(_early(TMPV_EARLIER, "2025-09-12", 0.8), "2025-09-04", 0.8), "22-Sep-2025")
+    check("of two like jumps before the ex-date neither is restated and both are flagged",
+          _restated(env) == [] and _days(env) == ["2025-09-04", "2025-09-12"], env["data"])
+    env = read(_early(TMPV_EARLIER, "2025-09-08", 0.8), "16-Sep-2025", "Bonus 1:4", "Demerger")
+    # The demerger's own session is still restated, by its opening price.
+    check("a bonus sharing its ex-date with a demerger is flagged and not restated",
+          [day for day, _ in _restated(env)] == ["2025-09-16"] and _days(env) == ["2025-09-08"]
+          and [(row["kind"], row["treatment"]) for row in env["data"]["corporate_actions"]]
+          == [("bonus_or_split", "break"), ("demerger_or_scheme", "restated")], env["data"])
+
+
+def test_indicators_and_a_backtest_read_through_an_early_bonus():
+    spec = {"name": "hold", "entry": {"signal": ["Close > 0"]},
+            "exit": {"stop": "recent_swing_low", "target": "min_rrr", "min_rrr": 3, "time_stop_sessions": 100},
+            "sizing": {"risk_per_trade_pct": 1.0}}
+    with market():
+        env = technicals.report("SBCL", features=["sma5"])
+        frame, _ = prices.history_df("SBCL")
+    rows = {row["date"]: row for row in env["data"]["rows"]}
+    # (1253.7 + 1258.9 + 1263.2 + 1219.0) / 3 and 390.2, over 5.
+    check("an average spans the early step", approx(rows["2026-12-15"]["sma5"], 411.027), rows["2026-12-15"]["sma5"])
+    # A target out of reach, so the trade taken in November is still open at the step.
+    spec["exit"]["min_rrr"] = 100
+    tested = backtest.run_symbol(frame, spec, "SBCL", 500000, 1.0)
+    check("a backtest holds its position across it", tested["cut"] == [] and tested["open_trades"] == 1,
+          (tested["cut"], tested["open_trades"], tested["trades"]))
 
 
 def test_the_engine_reads_through_a_restated_bonus():

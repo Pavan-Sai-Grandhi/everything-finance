@@ -334,7 +334,7 @@ def evaluate(alerts, restated=None):
         if not series or series[0][0] > since:
             gaps.append(f"alert {a['id']}: closes do not reach back to {since}; checked from "
                         f"{series[0][0] if series else 'nothing'}")
-        hit = next(((d, c) for d, c in series if d >= since and op(c, reading.at(level, d))), None)
+        hit, doubt = reading.first_crossing(level, ((d, c) for d, c in series if d >= since), op)
         if reading.unverified:
             if hit:
                 gaps.append(f"{watch} is crossed by {hit[1]:g} on {hit[0]}, but {reading.unverified}: "
@@ -349,6 +349,10 @@ def evaluate(alerts, restated=None):
                 stamp.update(fired_level=at, restated_for=reading.note)
                 written = f"; written {level:g}, restated for {reading.note}"
             fired.append((a, stamp, f"fired: close {hit[1]:g} on {hit[0]} ({trig['op']} {at:g}{written})"))
+        elif doubt:
+            day, close = doubt
+            gaps.append(f"{watch} not fired: the close {close:g} on {day} crosses only one of "
+                        f"{reading.at(level, day):g} and {reading.at(level, day, True):g}; {reading.unsure}")
     gaps.extend(f"{reason}: alert levels are compared as written" for reason in unread)
     out = []
     fired.sort(key=lambda f: (SEVERITY_ORDER[f[0]["severity"]], f[1]["fired_on"]))

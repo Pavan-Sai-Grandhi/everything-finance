@@ -201,9 +201,12 @@ it, on which `gap_pct` is the opening gap and `action` the NSE corporate action 
 one of: an opening gap over 25%; over 5% on a demerger or scheme ex-date in an unadjusted series; a fall of over
 5% on the ex-date of a rights issue, or, in an adjusted series, of a special dividend Yahoo's adjustment does not
 show; over 4% and within 4% of a bonus or split's ratio, on its ex-date or the first session of the ex-date's
-year (Yahoo applies some from 1 January, for one ex-date or several of the year's at once); or, in the five
-sessions before a restated jump, a gap that undoes that jump's ratio within 4%, whatever its size, where the
-source left bars unadjusted among adjusted ones. Each is also a gap.
+year (Yahoo applies some from 1 January, for one ex-date or several of the year's at once); such a gap in the 30
+days before an ex-date, passed or still ahead, that neither of those explains, on a session trading wholly past
+halfway from the previous close to the ratio's price (Yahoo applies some early; a real gap that trades back is
+not one); or, in the five sessions before a restated jump, a gap that undoes that jump's ratio within 4%,
+whatever its size, where the source left bars unadjusted among adjusted ones. Where several sessions before one
+ex-date look like its early application, each is a break and none is restated. Each is also a gap.
 
 With `adjusted=True`, two kinds of session are restated: every earlier bar's prices are multiplied by `factor`
 and its volume divided by `volume_divisor`, compounding across events, no further back than `since`, the nearest
@@ -214,13 +217,14 @@ a gap.
   `volume_divisor` is 1, the ratio of a bonus or split of the same date that the gap also matches, or null where
   such a bonus or split cannot be told apart, and volume is then left alone.
 - A session explained by a bonus or split ratio that moves the price 15% or more: `factor` and
-  `volume_divisor` are the ratio, and `estimate` is false.
+  `volume_divisor` are the ratio, and `estimate` is false. An early one whose ex-date a demerger or scheme
+  shares stays a break.
 
 The unadjusted series is the source's and restates nothing.
 
 `corporate_actions` lists every NSE bonus, split, consolidation, demerger, scheme, rights issue, special
-dividend, merger and buyback within the candles, `kind` one of `bonus_or_split`, `demerger_or_scheme`, `rights`,
-`special_dividend`, `merger`, `buyback`, and `treatment` one of:
+dividend, merger and buyback within the candles, or behind a jump within them, `kind` one of `bonus_or_split`,
+`demerger_or_scheme`, `rights`, `special_dividend`, `merger`, `buyback`, and `treatment` one of:
 - `restated` — the earlier bars are restated for it: by its own ratio, or by the estimate of a demerger or scheme
   on the same session;
 - `break` — the session is in `breaks`;
@@ -842,17 +846,18 @@ surfaces without a `daily-brief`; nothing evaluates `{check}` alerts or places a
 ## Levels across bonuses and splits
 
 `finance/compute/levels.py`, read by `check_trade`, `evaluate`, `reconcile_close` and
-`review_strategy_performance`. From the ex-date of a bonus or split dated
-after a level was written, the level is multiplied by the share of the old price the action leaves. Yahoo
-usually restates its whole history, so every bar is in the new terms. Where its series still steps (a break on
-the ex-date; on 1 January of that year, where one jump can carry several of the year's ex-dates; or up to 30
-days before), the bars before the step are in the old terms: a level written before the ex-date meets them as
-written, one written after it is divided by that share for them. A level is held when the step cannot be placed:
-the ex-date has arrived and the series has neither a step nor a session from it; the series steps before an
-ex-date still ahead; the level was written between an early step and the ex-date; a jump beside the action that
-its ratio does not explain; or a price file without `open`. Without NSE's list nothing is restated and a
-crossing is not confirmed. Demergers are not restated, and a bonus Yahoo applies early that moves the price 25%
-or less goes unseen. `test_levels.py`.
+`review_strategy_performance`. From the ex-date of a bonus or split dated after a level was written, the level is
+multiplied by the share of the old price the action leaves. Yahoo usually restates its whole history, so every bar
+is in the new terms. Where its series still steps (a break on the ex-date; on 1 January of that year, where one
+jump can carry several of the year's ex-dates; or up to 30 days before the ex-date), the bars before the step are
+in the old terms: a level written before the ex-date meets them as written, one written after it is divided by
+that share for them. A real gap can be the size of a ratio that moves the price less than 15%, so an early step for
+one is doubted: the bars before it are read both ways, a crossing counts only when both readings agree, and one
+that crosses in a single reading gives REVIEW, or leaves the alert open with a gap. A level is held when the step
+cannot be placed: the ex-date has arrived and the series has no session from it and either no step or only a
+doubted one; the series steps before an ex-date still ahead; the level was written between an early step and the
+ex-date; a jump beside the action that its ratio does not explain; or a price file without `open`. Without NSE's
+list nothing is restated and a crossing is not confirmed. Demergers are not restated. `test_levels.py`.
 
 A close compares no price series, because executions carry the prices traded. Its fill, stop and quantity take
 every action dated after they were written and on or before the exit date. A fraction of a share an action pays

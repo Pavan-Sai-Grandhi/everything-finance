@@ -1,13 +1,14 @@
 """Price breaks: sessions whose price is not comparable with the close before it.
 
 Yahoo does not adjust for every demerger or scheme, and applies some bonuses and splits late,
-from 1 January of the ex-date's year. Either leaves a jump that no one traded. On the adjusted
-series the earlier bars are restated and nothing is cut: by the NSE ratio where a bonus or split
-accounts for the jump, and on a demerger or scheme ex-date by the ex-date open over the close
-before it, an estimate that includes that day's market move. An unexplained jump, a ratio too
-small to tell from a real move, and a rights issue or missed special dividend that opens the
-price far lower stay breaks: no indicator, trade or return is carried across one. Every NSE
-corporate action within a series is listed with what was done about it.
+from 1 January of the ex-date's year, or early, from a session in the weeks before the ex-date.
+Each leaves a jump that no one traded. On the adjusted series the earlier bars are restated and
+nothing is cut: by the NSE ratio where a bonus or split accounts for the jump, and on a demerger
+or scheme ex-date by the ex-date open over the close before it, an estimate that includes that
+day's market move. An unexplained jump, a ratio too small to tell from a real move, and a rights
+issue or missed special dividend that opens the price far lower stay breaks: no indicator, trade
+or return is carried across one. Every NSE corporate action within a series, or behind a jump
+within it, is listed with what was done about it.
 
 The one definition. `prices.py` marks the sessions and restates its adjusted series; indicators
 and signals, both backtests, basket indices, close series and the trade check's averages cut at
@@ -15,6 +16,7 @@ the breaks left. Stored stop, target and alert levels are not cut: `compute/leve
 against the unadjusted series, which is not restated. Dependency-free, like `caps.py`.
 """
 import math
+from bisect import bisect_left
 from datetime import date, timedelta
 from itertools import combinations
 
@@ -32,6 +34,9 @@ ACTION_TOLERANCE = 0.04  # how closely that gap must match the action's factor
 RESTATE_GAP = 0.15
 # How far before a restated jump to look for bars Yahoo left unadjusted among adjusted ones.
 LEFT_SESSIONS = 5
+# How long before an ex-date Yahoo can apply a bonus or split; a like jump further back is a
+# market move. The earliest seen is ten days.
+EARLY_DAYS = 30
 
 
 def _first_session(dates, day):
@@ -60,6 +65,14 @@ def late(move, actions, first):
     split of that year it applies from there."""
     return _match(move, [a for a in actions
                          if a["factor"] is not None and a["ex_date"][:4] == first[:4] and a["ex_date"] > first])
+
+
+def _stays_across(previous, row, ratio):
+    """Whether all of `row`'s session trades past halfway from `previous` to `previous * ratio`,
+    as a restated bar does. A real gap that size often trades back over it: KTKBANK's did on
+    13 Mar 2020, days before a 1:10 bonus it looked like."""
+    halfway = previous * (1 + ratio) / 2
+    return row["high"] < halfway if ratio < 1 else row["low"] > halfway
 
 
 def _named(actions):
@@ -96,6 +109,7 @@ def find(candles, actions, others, adjusted=False, dividends=()):
     # Ex-dates with a demerger or scheme: a bonus or split there is not alone in the jump.
     mixed = {day for day, group in by_day.items() if any(a["factor"] is None for a in group)}
     found, ratios, estimates, years, handled = {}, {}, {}, {}, {}
+    explained = set()  # ex-dates whose jump is on the ex-date or on 1 January
     for ex_date, group in sorted(by_day.items()):
         shares = [a for a in group if a["factor"] is not None]
         years.setdefault(ex_date[:4], []).extend(shares)
@@ -108,6 +122,7 @@ def find(candles, actions, others, adjusted=False, dividends=()):
             estimates[on_day] = 1 + moves[on_day], matched[0] if matched else (None if shares else 1.0)
         elif matched:
             ratios[on_day] = matched[0], {ex_date}
+            explained.add(ex_date)
         else:
             continue
         found[on_day] = _named(group)
@@ -122,6 +137,7 @@ def find(candles, actions, others, adjusted=False, dividends=()):
             days = {a["ex_date"] for a in chosen}
             found[first] = _named(chosen)
             handled.update(dict.fromkeys(days - mixed, first))
+            explained |= days
             # One action leaves one jump, so a like gap on its ex-date is a market move.
             ratios = {i: step for i, step in ratios.items() if not step[1] & days}
             if not days & mixed:
@@ -134,6 +150,24 @@ def find(candles, actions, others, adjusted=False, dividends=()):
                 other["kind"] == "rights"
                 or other["kind"] == "special_dividend" and adjusted and dates[on_day] not in dividends):
             found.setdefault(on_day, _named([other]))
+    # Any other may be applied early, whether or not the series has reached the ex-date.
+    early = {}
+    for ex_date, group in sorted(by_day.items()):
+        shares = [a for a in group if a["factor"] is not None]
+        if not shares or ex_date in explained:
+            continue
+        earliest = (date.fromisoformat(ex_date) - timedelta(days=EARLY_DAYS)).isoformat()
+        jumps = {}
+        for i in range(max(1, bisect_left(dates, earliest)), bisect_left(dates, ex_date)):
+            matched = i not in found and _match(moves[i], shares)
+            if matched and _stays_across(candles[i - 1]["close"], candles[i], matched[0]):
+                jumps[i] = matched
+        for i, (ratio, chosen) in jumps.items():
+            found[i] = _named(chosen)
+            early[ex_date] = i
+            # One action leaves one jump, so of two like it neither can be taken for Yahoo's.
+            if len(jumps) == 1 and ex_date not in mixed:
+                ratios[i] = ratio, {ex_date}
     for i, move in enumerate(moves):
         if abs(move) > MAX_GAP:
             found.setdefault(i, None)
@@ -161,7 +195,7 @@ def find(candles, actions, others, adjusted=False, dividends=()):
     # A demerger that moves the price no more than a session does is never a break.
     quiet = {dates[i] for i in estimates if abs(moves[i]) <= DEMERGER_GAP}
     breaks = [row for row in rows if row not in restated and row["date"] not in quiet]
-    return restated, breaks, _listed(dates, moves, actions, others, handled, restated, breaks,
+    return restated, breaks, _listed(dates, moves, actions, others, handled, early, restated, breaks,
                                      dividends if adjusted else ())
 
 
@@ -177,7 +211,7 @@ def _in_source(kind, action, day, move, dividends):
     return kind == "special_dividend" and day in dividends
 
 
-def _listed(dates, moves, actions, others, handled, restated, breaks, dividends):
+def _listed(dates, moves, actions, others, handled, early, restated, breaks, dividends):
     """Every action within the dates, or behind a jump within them, with its treatment."""
     estimated = {row["date"] for row in restated if row["estimate"]}
     restated = {row["date"] for row in restated}
@@ -185,7 +219,10 @@ def _listed(dates, moves, actions, others, handled, restated, breaks, dividends)
     out = []
     for action in [*actions, *others]:
         kind = action.get("kind") or ("demerger_or_scheme" if action["factor"] is None else "bonus_or_split")
-        i = handled.get(action["ex_date"]) if "factor" in action else None
+        # A demerger sharing the ex-date stays on its own session.
+        i = early.get(action["ex_date"]) if kind == "bonus_or_split" else None
+        if i is None and "factor" in action:
+            i = handled.get(action["ex_date"])
         if i is None:
             if not dates[0] < action["ex_date"] <= dates[-1]:
                 continue
