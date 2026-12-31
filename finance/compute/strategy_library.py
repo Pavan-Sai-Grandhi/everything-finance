@@ -231,8 +231,8 @@ def closed_result(trade):
     if exit_qty != whole:
         since = f": the {qty:g} shares entered are {whole} after {fill.note}" if whole != qty else ""
         raise ValueError(f"need exit quantity equal to the full matched entry quantity{since}")
-    # P&L is on the shares the exits account for, which can differ from exit_qty only where an
-    # action paid a fraction out in cash: less than one share of each.
+    # exit_qty is the whole entry rounded down. P&L is on what the exits account for, whose only
+    # shortfall from the unrounded entry is cash paid out: less than one share per action.
     full = qty / fill.factor()
     cash = sum(1 / fill.after(action["ex_date"]) for action in fill.actions)
     costed = _number(result.get("costed_qty", exit_qty))

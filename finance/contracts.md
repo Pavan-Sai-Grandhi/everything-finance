@@ -602,9 +602,10 @@ On close, `result` carries `{exit_date, exit_reason, exit_price, exit_qty, coste
 realized_pnl, holding_sessions, execution: {source, exit_trade_ids}}`. `exit_reason` is
 `EXIT_STOP|EXIT_THESIS|EXIT_TARGET|EXIT_TIME|MANUAL`; `execution.source` is `kite|upstox` with the broker's
 trade IDs. `exit_qty`, `costed_qty` and `exit_price` are in the share terms of `exit_date`, the last exit.
-`exit_qty` covers the whole `sizing.qty`. `costed_qty` is the shares the executions account for, a share exited
-before an ex-date counting as all it would have become; it differs from `exit_qty` only where an action paid a
-fraction out in cash, and absent reads as `exit_qty`. `exit_price` is the rupees received over `costed_qty`.
+`exit_qty` is the whole `sizing.qty` in those terms, rounded down to whole shares at each action. `costed_qty`
+is the shares the executions account for, a share exited before an ex-date counting as all it would have become;
+only its shortfall from the unrounded entry is cash paid out, and an absent `costed_qty` reads as `exit_qty`.
+`exit_price` is the rupees received over `costed_qty`.
 `charges` are the actual entry and exit charges. With fill and stop read to `exit_date` (below), net P&L =
 (exit − fill) × `costed_qty` − charges, signed for direction; realized R = net P&L / the fill-to-stop risk on
 the whole recorded `sizing.qty`. A missing input leaves the derived figures null with a gap; they are never
